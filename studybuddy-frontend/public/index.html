@@ -99,6 +99,8 @@
         window.saveMessage = saveMessage;
         window.loadChatHistory = loadChatHistory;
     </script>
+    <!-- MARKED.JS for Markdown Rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <style>
         /* ChatGPT Style Polish */
         :root {
@@ -440,15 +442,9 @@
         const API_BASE = "https://studybuddy-backend-317451599238.us-central1.run.app"; // Update to your Cloud Run URL
         let extractedText = "";
         let currentPdfId = "";
-        function cleanMarkdown(text) {
-            return text
-                // Remove bold/italic markers
-                .replace(/(\*\*\*|\*\*|\*)/g, '')
-                // Remove markdown headers
-                .replace(/^#+\s*/gm, '')
-                // Normalize newlines
-                .replace(/\n{3,}/g, '\n\n')
-                .trim();
+        function renderMarkdown(text) {
+            // Use marked.parse to convert MD to HTML
+            return marked.parse(text);
         }
 
 
@@ -486,9 +482,12 @@
         }
 
         function addMessage(text, isUser = false) {
-            // Re-use HTML message helper but escape text if needed (simulated here)
-            // Ideally we'd sanitize text if it was user input, but for this demo:
-            addHTMLMessage(text.replace(/\n/g, "<br>"), isUser);
+            // Render markdown if it's from AI, or just text if user
+            // But usually user input is plain text. 
+            // Let's treat all as potential markdown for consistency or just AI.
+            // If isUser, we typically just show text, but for ChatGPT simplicity:
+            const html = isUser ? text.replace(/\n/g, "<br>") : renderMarkdown(text);
+            addHTMLMessage(html, isUser);
         }
 
         // Search arXiv for a query string and display results in the chat panel.
@@ -520,8 +519,8 @@
                 <em>Authors:</em> ${authors}<br/><br/>
                 ${snippet}${extra}<br/><br/>
                 <div style="display:flex; gap:10px;">
-                    <a href="${API_BASE}/arxiv_download/${p.id}" target="_blank" style="color:#4fd1ff; text-decoration:none;">➡️ Download PDF</a>
-                    <span style="color:#4fd1ff; cursor:pointer;" onclick="importArxiv('${p.id}')">📥 Import to StudyBuddy</span>
+                    <a href="${API_BASE}/arxiv_download/${p.id}" target="_blank" style="color:#0066cc; text-decoration:none;">➡️ Download PDF</a>
+                    <span style="color:#57068c; cursor:pointer;" onclick="importArxiv('${p.id}')">📥 Import to StudyBuddy</span>
                 </div>
             `;
                     addHTMLMessage(html);
@@ -561,45 +560,31 @@
             const formData = new FormData();
             formData.append("file", file);
 
-            // Upload to GCS
-            const res = await fetch(`${API_BASE}/upload_pdf_bucket`, {
-                method: "POST",
-                body: formData
-            });
-            const data = await res.json();
-            if (data.error) return addMessage("❌ " + data.error);
+            try {
+                // Use simple /upload endpoint
+                const res = await fetch(`${API_BASE}/upload`, {
+                    method: "POST",
+                    body: formData
+                });
 
-            addMessage("✅ PDF uploaded to GCS!");
-            addMessage(`📦 Stored in GCS:\n${data.gcs_path}`);
+                if (!res.ok) {
+                    throw new Error(`Upload failed: ${res.statusText}`);
+                }
 
-            // Save IDs
-            currentPdfId = data.file_id;
-            window.lastUploadedPDF = data;
+                const data = await res.json();
+                if (data.error) return addMessage("❌ " + data.error);
 
-            // Extract text
-            addMessage("🔍 Extracting text from PDF...");
-            const processRes = await fetch(`${API_BASE}/process_pdf_bucket`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ blob_name: data.blob_name })
-            });
-            const processData = await processRes.json();
-            if (processData.error) return addMessage("❌ " + processData.error);
+                if (!data.text) return addMessage("❌ No text extracted");
 
-            extractedText = processData.text;
-            addMessage("📄 Text extracted successfully!");
-            addMessage("Indexing into Pinecone...");
+                extractedText = data.text;
+                addMessage("✅ PDF Uploaded & Text Extracted!");
+                addMessage(`📄 Extracted ${extractedText.length} characters.`);
+                addMessage("You can now generate summary or ask questions.");
 
-            // Stage 2.5: embed and store
-            const embedRes = await fetch(`${API_BASE}/embed_and_store`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ blob_name: data.blob_name, file_id: data.file_id })
-            });
-            const embedData = await embedRes.json();
-            if (embedData.error) return addMessage("❌ " + embedData.error);
-            addMessage(`📡 Stored ${embedData.num_chunks} chunks in Pinecone.`);
-            addMessage("You can now generate summary or ask questions.");
+            } catch (e) {
+                addMessage("❌ Error: " + e.message);
+                console.error(e);
+            }
         }
 
         async function summaryQDAFI() {
@@ -619,8 +604,8 @@
             const data = await res.json();
             if (data.error) return addMessage("❌ " + data.error);
 
-            const cleaned = cleanMarkdown(data.summary || "");
-            addMessage("📝 QDAFI Summary:\n" + cleaned);
+            const cleaned = renderMarkdown(data.summary || "");
+            addHTMLMessage(`<strong>📝 QDAFI Summary:</strong><br/>${cleaned}`);
         }
 
 
@@ -641,8 +626,8 @@
             const data = await res.json();
             if (data.error) return addMessage("❌ " + data.error);
 
-            const cleaned = cleanMarkdown(data.quiz || "");
-            addMessage("🧠 Quiz (20 Questions):\n" + cleaned);
+            const cleaned = renderMarkdown(data.quiz || "");
+            addHTMLMessage(`<strong>🧠 Quiz (20 Questions):</strong><br/>${cleaned}`);
         }
 
 

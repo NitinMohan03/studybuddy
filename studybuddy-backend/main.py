@@ -89,6 +89,20 @@ async def ask(data: dict):
     answer = call_llm(prompt, model)
     return {"answer": answer}
 
+@app.post("/summary_qdafi")
+async def summary_qdafi_endpoint(data: dict):
+    # Alias for /summary to match frontend
+    return await summary(data)
+
+@app.post("/quiz")
+async def quiz_endpoint(data: dict):
+    text = data.get("text", "")
+    model = data.get("model", "amazon/nova-2-lite-v1:free")
+    
+    prompt = f"Generate a 5-question multiple choice quiz based on this text:\n\n{text}\n\nFormat: Question, Options, Correct Answer."
+    answer = call_llm(prompt, model)
+    return {"quiz": answer}
+
 @app.get("/arxiv_search")
 def arxiv_search(q: str):
     """
