@@ -3,3 +3,4 @@ uvicorn
 requests
 pdfminer.six
 python-multipart
+arxiv

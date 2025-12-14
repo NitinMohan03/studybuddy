@@ -5,6 +5,8 @@ import pdfminer.high_level
 import io
 import os
 import requests
+import arxiv
+from fastapi.responses import StreamingResponse
 
 app = FastAPI()
 
@@ -86,6 +88,56 @@ async def ask(data: dict):
     prompt = f"Paper:\n{text}\n\nAnswer this question based ONLY on the paper:\n{question}"
     answer = call_llm(prompt, model)
     return {"answer": answer}
+
+@app.get("/arxiv_search")
+def arxiv_search(q: str):
+    """
+    Searches arXiv for papers matching query 'q'.
+    Returns a list of JSON objects with title, authors, summary, and PDF URL.
+    """
+    client = arxiv.Client()
+    search = arxiv.Search(
+        query=q,
+        max_results=5,
+        sort_by=arxiv.SortCriterion.Relevance
+    )
+    
+    results = []
+    for r in client.results(search):
+        # We can extract the ID from the entry_id URL
+        # e.g., http://arxiv.org/abs/2101.00001 -> 2101.00001 v1
+        # r.get_short_id() is often useful.
+        results.append({
+            "id": r.get_short_id(), # e.g. "1707.08551v1"
+            "title": r.title,
+            "authors": [a.name for a in r.authors],
+            "summary": r.summary,
+            "pdf_url": r.pdf_url
+        })
+    return {"results": results}
+
+@app.get("/arxiv_download/{paper_id}")
+def arxiv_download(paper_id: str):
+    """
+    Streams the PDF from arXiv to the client.
+    """
+    # Create an object to fetch just matched ID
+    # Note: paper_id should look like "2101.00001v1" or similar
+    try:
+        paper = next(arxiv.Client().results(arxiv.Search(id_list=[paper_id])))
+        
+        # We can stream response using requests
+        def iterfile():
+            # Use requests to get the PDF content as a stream
+            with requests.get(paper.pdf_url, stream=True) as r:
+                r.raise_for_status()
+                for chunk in r.iter_content(chunk_size=8192):
+                    yield chunk
+                    
+        return StreamingResponse(iterfile(), media_type="application/pdf")
+        
+    except Exception as e:
+        return {"error": str(e)}
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8080)
