@@ -1,0 +1,91 @@
+from fastapi import FastAPI, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
+import uvicorn
+import pdfminer.high_level
+import io
+import os
+import requests
+
+app = FastAPI()
+
+# CORS for Firebase
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+
+# Allowed FREE MODELS
+FREE_MODELS = {
+    "arcee-ai/trinity-mini:free",
+    "amazon/nova-2-lite-v1:free",
+    "allenai/olmo-3-32b-think:free"
+}
+
+# ===== PDF Extraction Helper =====
+def extract_pdf_text(file_bytes):
+    try:
+        return pdfminer.high_level.extract_text(io.BytesIO(file_bytes))
+    except:
+        return ""
+
+# ===== LLM Helper =====
+def call_llm(prompt, model):
+    if model not in FREE_MODELS:
+        raise ValueError("Invalid or paid model selected!")
+
+    url = "https://openrouter.ai/api/v1/chat/completions"
+
+    headers = {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "HTTP-Referer": "https://studybuddyai.app",
+        "X-Title": "StudyBuddyAI"
+    }
+
+    data = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}]
+    }
+
+    r = requests.post(url, json=data, headers=headers)
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"]
+
+# ===== ROUTES =====
+@app.get("/")
+def home():
+    return {"status": "backend running!"}
+
+@app.post("/upload")
+async def upload(file: UploadFile = File(...)):
+    bytes_data = await file.read()
+    text = extract_pdf_text(bytes_data)
+    if not text.strip():
+        return {"error": "Could not extract text from PDF"}
+    return {"text": text}
+
+@app.post("/summary")
+async def summary(data: dict):
+    text = data.get("text", "")
+    model = data.get("model", "amazon/nova-2-lite-v1:free")
+
+    prompt = f"Summarize this research paper:\n\n{text}"
+    answer = call_llm(prompt, model)
+    return {"summary": answer}
+
+@app.post("/ask")
+async def ask(data: dict):
+    text = data.get("text", "")
+    question = data.get("question", "")
+    model = data.get("model", "amazon/nova-2-lite-v1:free")
+
+    prompt = f"Paper:\n{text}\n\nAnswer this question based ONLY on the paper:\n{question}"
+    answer = call_llm(prompt, model)
+    return {"answer": answer}
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=8080)
