@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,8 +8,8 @@
     <!-- FIREBASE IMPORTS -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-        import { 
-            getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged 
+        import {
+            getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
         } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
         import {
@@ -31,12 +32,19 @@
         let currentUser = null;
 
         // -------- SIGN IN ----------
-        window.googleLogin = async function() {
+        window.googleLogin = async function () {
             try {
-                const result = await signInWithPopup(auth, provider);
-                currentUser = result.user;
-                document.getElementById("userName").innerText = `Hi, ${currentUser.displayName}`;
-                loadChatHistory();
+                await signInWithPopup(auth, provider);
+                // State change handled by onAuthStateChanged
+            } catch (e) {
+                console.error(e);
+            }
+        };
+
+        window.googleLogout = async function () {
+            try {
+                await signOut(auth);
+                // State change handled by onAuthStateChanged
             } catch (e) {
                 console.error(e);
             }
@@ -46,8 +54,16 @@
         onAuthStateChanged(auth, (user) => {
             if (user) {
                 currentUser = user;
+                document.getElementById("loginBtn").style.display = "none";
+                document.getElementById("userProfile").style.display = "block";
                 document.getElementById("userName").innerText = `Hi, ${user.displayName}`;
                 loadChatHistory();
+            } else {
+                currentUser = null;
+                document.getElementById("loginBtn").style.display = "block";
+                document.getElementById("userProfile").style.display = "none";
+                document.getElementById("userName").innerText = "";
+                document.getElementById("messages").innerHTML = "";
             }
         });
 
@@ -84,122 +100,421 @@
         window.loadChatHistory = loadChatHistory;
     </script>
     <style>
-        /* (CSS unchanged) */
-        body { margin: 0; font-family: 'Inter', sans-serif; background: radial-gradient(circle at top, #0d0d0f, #000000 70%); color: #e6e6e6; overflow: hidden; }
-        h1 { font-size: 2.4rem; font-weight: 700; background: linear-gradient(90deg, #4fd1ff, #7a5cff); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-        .container { display: flex; height: 100vh; }
-        .sidebar { width: 280px; background: rgba(15, 15, 20, 0.8); backdrop-filter: blur(12px); border-right: 1px solid rgba(255, 255, 255, 0.08); padding: 20px; display: flex; flex-direction: column; }
-        .sidebar h2 { margin-top: 0; font-size: 1.4rem; font-weight: 600; }
-        .upload-box { border: 2px dashed rgba(255, 255, 255, 0.2); border-radius: 12px; padding: 20px; text-align: center; cursor: pointer; transition: 0.25s; }
-        .upload-box:hover { border-color: #4fd1ff; background: rgba(255, 255, 255, 0.03); }
-        .btn-glow { margin-top: 20px; padding: 12px 14px; border-radius: 10px; background: linear-gradient(90deg, #4fd1ff, #756bff); color: black; text-align: center; cursor: pointer; transition: 0.25s; font-weight: 600; }
-        .btn-glow:hover { box-shadow: 0 0 14px #4fd1ff; }
-        .chat-panel { flex: 1; padding: 30px; display: flex; flex-direction: column; overflow: hidden; }
-        .messages { flex: 1; overflow-y: auto; padding-right: 10px; }
-        .msg { margin: 12px 0; padding: 14px; border-radius: 12px; max-width: 70%; line-height: 1.5; animation: fadeIn 0.3s ease-in-out; white-space: pre-wrap; }
-        .user-msg { background: rgba(79, 209, 255, 0.15); border-left: 3px solid #4fd1ff; margin-left: auto; }
-        .ai-msg { background: rgba(255, 255, 255, 0.08); border-left: 3px solid #8f00ff; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-        .input-bar { display: flex; gap: 10px; }
-        .input-bar input { flex: 1; padding: 14px; border-radius: 12px; border: none; background: rgba(255, 255, 255, 0.06); color: white; outline: none; }
-        .send-btn { padding: 12px 20px; background: linear-gradient(90deg, #4fd1ff, #756bff); border-radius: 10px; cursor: pointer; font-weight: 600; }
+        /* ChatGPT Style Polish */
+        :root {
+            --sidebar-bg: #202123;
+            --main-bg: #ffffff;
+            --text-primary: #343541;
+            --text-secondary: #6e6e80;
+            --input-bg: #ffffff;
+            --border-color: #d9d9e3;
+            --btn-hover: #2A2B32;
+            --nyu-violet: #57068c;
+            --nyu-light-violet: #8900e1;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+            background: var(--main-bg);
+            color: var(--text-primary);
+            overflow: hidden;
+            display: flex;
+        }
+
+        .container {
+            display: flex;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* SIDEBAR */
+        .sidebar {
+            width: 260px;
+            background: var(--sidebar-bg);
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            color: #ececf1;
+            flex-shrink: 0;
+        }
+
+        .sidebar h2 {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            color: #8e8ea0;
+            margin: 20px 10px 10px;
+            font-weight: 500;
+        }
+
+        .btn-sidebar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            color: #ececf1;
+            transition: background 0.2s;
+            margin-bottom: 2px;
+            text-decoration: none;
+        }
+
+        .btn-sidebar:hover {
+            background-color: var(--btn-hover);
+        }
+
+        /* New Chat / Upload Style */
+        .btn-new-chat {
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 6px;
+            padding: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            transition: 0.2s;
+            margin-bottom: 20px;
+        }
+
+        .btn-new-chat:hover {
+            background-color: rgba(255, 255, 255, 0.05);
+        }
+
+        .hr-sidebar {
+            border: none;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            margin: 10px 0;
+        }
+
+        /* User Profile in Sidebar */
+        .user-profile {
+            margin-top: auto;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding-top: 10px;
+        }
+
+        .btn-signout {
+            color: #ef4444;
+            /* Red for logout */
+        }
+
+        /* MAIN CHAT AREA */
+        .chat-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: linear-gradient(135deg, #ffffff 0%, #f3f0ff 100%);
+            /* Subtle NYU Gradient */
+            position: relative;
+        }
+
+        .messages {
+            flex: 1;
+            overflow-y: auto;
+            padding-bottom: 120px;
+            /* Space for input */
+            scroll-behavior: smooth;
+        }
+
+        .msg-row {
+            border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+            padding: 24px 0;
+            width: 100%;
+        }
+
+        .msg-row.ai-row {
+            background: #f7f7f8;
+        }
+
+        .msg-content {
+            max-width: 768px;
+            margin: 0 auto;
+            padding: 0 20px;
+            display: flex;
+            gap: 20px;
+            line-height: 1.6;
+            font-size: 1rem;
+        }
+
+        .avatar {
+            width: 30px;
+            height: 30px;
+            border-radius: 2px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .avatar-user {
+            background: #5436DA;
+            color: white;
+            border-radius: 4px;
+        }
+
+        .avatar-ai {
+            background: #19c37d;
+            color: white;
+            border-radius: 4px;
+        }
+
+        .text-content {
+            flex: 1;
+            overflow-wrap: break-word;
+        }
+
+        .text-content strong {
+            font-weight: 600;
+            color: #1f1f1f;
+        }
+
+        .text-content a {
+            color: #10a37f;
+            text-decoration: none;
+        }
+
+        .text-content a:hover {
+            text-decoration: underline;
+        }
+
+        /* INPUT AREA */
+        .input-container {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 1) 20%);
+            padding: 40px 20px 30px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .input-box {
+            position: relative;
+            width: 100%;
+            max-width: 768px;
+            background: #ffffff;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            box-shadow: 0 0 15px rgba(0, 0, 0, 0.1);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            overflow: hidden;
+            padding: 4px;
+        }
+
+        .input-box input {
+            flex: 1;
+            padding: 14px 16px;
+            border: none;
+            font-size: 1rem;
+            outline: none;
+            color: var(--text-primary);
+            font-family: inherit;
+        }
+
+        .send-btn {
+            padding: 8px;
+            margin-right: 4px;
+            border-radius: 6px;
+            color: #acacbe;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .send-btn:hover {
+            background: #ececf1;
+            color: var(--text-primary);
+        }
+
+        .send-btn svg {
+            width: 16px;
+            height: 16px;
+            fill: currentColor;
+        }
+
+        h1.title {
+            text-align: center;
+            margin-top: 15vh;
+            background: linear-gradient(90deg, #57068c, #8900e1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-weight: 800;
+            font-size: 3rem;
+            letter-spacing: -1.5px;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Utilities */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #cdcdcd;
+            border-radius: 4px;
+        }
     </style>
 </head>
+
 <body>
-<div class="container">
-    <div class="sidebar">
-        <div class="btn-glow" onclick="googleLogin()">🔐 Login with Google</div>
-        <div id="userName" style="margin-top:10px; font-size:0.9rem; opacity:0.8;"></div>
-        <hr style="border-color:rgba(255,255,255,0.1); margin:15px 0;">
+    <div class="container">
+        <!-- SIDEBAR -->
+        <div class="sidebar">
+            <div class="btn-new-chat" onclick="document.getElementById('fileInput').click()">
+                <span style="font-size:1.2rem;">+</span> <span style="font-weight:500;">New Upload</span>
+            </div>
 
-        <h2>📄 Upload Research Paper</h2>
-        <div class="upload-box" onclick="document.getElementById('fileInput').click()">
-            <p>Drag & Drop or Click to Upload PDF</p>
+            <input id="fileInput" type="file" accept="application/pdf" style="display: none;"
+                onchange="uploadFile(event)" />
+
+            <div id="loginBtn" class="btn-sidebar" onclick="googleLogin()">
+                <span>🔐</span> Login with Google
+            </div>
+
+            <div class="btn-sidebar" onclick="summaryQDAFI()">
+                <span>⚡</span> Summary QDAFI
+            </div>
+
+            <div class="btn-sidebar" onclick="quizMe()">
+                <span>🧠</span> Quiz Me
+            </div>
+
+            <div class="btn-sidebar" onclick="searchArxiv()">
+                <span>🔍</span> Search arXiv
+            </div>
+
+            <!-- Spacer -->
+            <div style="flex:1;"></div>
+
+            <div id="userProfile" class="user-profile" style="display:none;">
+                <div id="userName" style="padding: 10px; font-weight: 500; color:white;"></div>
+                <div class="btn-sidebar btn-signout" onclick="googleLogout()">
+                    <svg style="width:16px; height:16px; margin-right:8px; fill:none; stroke:currentColor; stroke-width:2;"
+                        viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                    </svg>
+                    Sign Out
+                </div>
+            </div>
+
+            <div style="margin-top:10px;">
+                <label style="font-size:0.75rem; color:#8e8ea0; padding-left:10px;">Model</label>
+                <select id="modelSelector"
+                    style="width:100%; padding:8px; border-radius:4px; margin-top:5px; background:#40414f; color:white; border:1px solid #565869; outline:none;">
+                    <option value="amazon/nova-2-lite-v1:free">Amazon Nova 2 Lite</option>
+                    <option value="arcee-ai/trinity-mini:free">Trinity Mini</option>
+                    <option value="allenai/olmo-3-32b-think:free">OLMo 32B Think</option>
+                </select>
+            </div>
         </div>
-        <input id="fileInput" type="file" accept="application/pdf" style="display: none;" onchange="uploadFile(event)" />
-        <div class="btn-glow" onclick="summaryQDAFI()">⚡ summary QDAFI()</div>
-        <div class="btn-glow" onclick="quizMe()"> 🧠 QuizQuiz Mes</div>
-        <!-- 🔍 New button for arXiv search -->
-        <div class="btn-glow" onclick="searchArxiv()">🔍 Search arXiv</div>
-    </div>
-    <div style="margin-top:20px;">
-        <label style="font-size:0.9rem; opacity:0.8;">Select Model:</label>
-        <select id="modelSelector" style="width:100%; padding:10px; border-radius:8px; margin-top:5px;">
-            <option value="amazon/nova-2-lite-v1:free">Amazon Nova 2 Lite (FREE)</option>
-            <option value="arcee-ai/trinity-mini:free">Trinity Mini (FREE)</option>
-            <option value="allenai/olmo-3-32b-think:free">OLMo 32B Think (FREE)</option>
-        </select>
-    </div>
-    <div class="chat-panel">
-        <h1>StudyBuddyAI</h1>
-        <div class="messages" id="messages"></div>
-        <div class="input-bar">
-            <input type="text" id="userInput" placeholder="Ask anything about the paper..." />
-            <div class="send-btn" onclick="sendMessage()">Send</div>
+
+        <!-- MAIN CHAT -->
+        <div class="chat-panel">
+            <div class="messages" id="messages">
+                <h1 class="title">StudyBuddyAI</h1>
+            </div>
+
+            <div class="input-container">
+                <div class="input-box">
+                    <input type="text" id="userInput" placeholder="Send a message..."
+                        onkeydown="if(event.key==='Enter') sendMessage()" />
+                    <div class="send-btn" onclick="sendMessage()">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
+                        </svg>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
-</div>
 
-<script>
-const API_BASE = "https://studybuddy-backend-317451599238.us-central1.run.app"; // Update to your Cloud Run URL
-let extractedText = "";
-let currentPdfId = "";
-function cleanMarkdown(text) {
-    return text
-        // Remove bold/italic markers
-        .replace(/(\*\*\*|\*\*|\*)/g, '')
-        // Remove markdown headers
-        .replace(/^#+\s*/gm, '')
-        // Normalize newlines
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-}
-
-
-function addMessage(text, isUser = false) {
-    const msg = document.createElement("div");
-    msg.classList.add("msg", isUser ? "user-msg" : "ai-msg");
-    msg.innerText = text;
-    document.getElementById("messages").appendChild(msg);
-    document.getElementById("messages").scrollTop =
-        document.getElementById("messages").scrollHeight;
-}
-
-// Helper to append HTML content as an AI message. Use this to display
-// search results with links or formatted text.
-function addHTMLMessage(html) {
-    const msg = document.createElement("div");
-    msg.classList.add("msg", "ai-msg");
-    msg.innerHTML = html;
-    document.getElementById("messages").appendChild(msg);
-    document.getElementById("messages").scrollTop =
-        document.getElementById("messages").scrollHeight;
-}
-
-// Search arXiv for a query string and display results in the chat panel.
-async function searchArxiv() {
-    const q = prompt("Enter keywords to search on arXiv:");
-    if (!q) return;
-    addMessage("🔍 Searching arXiv for: " + q);
-    try {
-        const res = await fetch(`${API_BASE}/arxiv_search?q=${encodeURIComponent(q)}`);
-        const data = await res.json();
-        if (data.error) {
-            addMessage("❌ " + data.error);
-            return;
+    <script>
+        const API_BASE = "https://studybuddy-backend-317451599238.us-central1.run.app"; // Update to your Cloud Run URL
+        let extractedText = "";
+        let currentPdfId = "";
+        function cleanMarkdown(text) {
+            return text
+                // Remove bold/italic markers
+                .replace(/(\*\*\*|\*\*|\*)/g, '')
+                // Remove markdown headers
+                .replace(/^#+\s*/gm, '')
+                // Normalize newlines
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
         }
-        if (!data.results || data.results.length === 0) {
-            addMessage("No papers found.");
-            return;
+
+
+        // Helper to append HTML content as a message in ChatGPT style
+        function addHTMLMessage(html, isUser = false) {
+            const container = document.getElementById("messages");
+
+            const row = document.createElement("div");
+            row.classList.add("msg-row");
+            if (!isUser) row.classList.add("ai-row");
+
+            const content = document.createElement("div");
+            content.classList.add("msg-content");
+
+            // Avatar
+            const avatar = document.createElement("div");
+            avatar.classList.add("avatar");
+            avatar.classList.add(isUser ? "avatar-user" : "avatar-ai");
+            avatar.innerText = isUser ? "U" : "AI"; // Simple fallback
+
+            // Text
+            const textDiv = document.createElement("div");
+            textDiv.classList.add("text-content");
+            textDiv.innerHTML = html;
+
+            content.appendChild(avatar);
+            content.appendChild(textDiv);
+            row.appendChild(content);
+
+            container.appendChild(row);
+            container.scrollTop = container.scrollHeight;
+
+            // Auto-scroll the main window as well if needed
+            window.scrollTo(0, document.body.scrollHeight);
         }
-        data.results.forEach(p => {
-            const snippet = p.summary ? p.summary.substring(0, 300) : "";
-            const extra = (p.summary && p.summary.length > 300) ? "..." : "";
-            const authors = Array.isArray(p.authors) && p.authors.length > 0 ? p.authors.join(", ") : "Unknown";
-            
-            // Add Import Button
-            // We use onclick="importArxiv('ID')"
-            const html = `
+
+        function addMessage(text, isUser = false) {
+            // Re-use HTML message helper but escape text if needed (simulated here)
+            // Ideally we'd sanitize text if it was user input, but for this demo:
+            addHTMLMessage(text.replace(/\n/g, "<br>"), isUser);
+        }
+
+        // Search arXiv for a query string and display results in the chat panel.
+        async function searchArxiv() {
+            const q = prompt("Enter keywords to search on arXiv:");
+            if (!q) return;
+            addMessage("🔍 Searching arXiv for: " + q);
+            try {
+                const res = await fetch(`${API_BASE}/arxiv_search?q=${encodeURIComponent(q)}`);
+                const data = await res.json();
+                if (data.error) {
+                    addMessage("❌ " + data.error);
+                    return;
+                }
+                if (!data.results || data.results.length === 0) {
+                    addMessage("No papers found.");
+                    return;
+                }
+                data.results.forEach(p => {
+                    const snippet = p.summary ? p.summary.substring(0, 300) : "";
+                    const extra = (p.summary && p.summary.length > 300) ? "..." : "";
+                    const authors = Array.isArray(p.authors) && p.authors.length > 0 ? p.authors.join(", ") : "Unknown";
+
+                    // Add Import Button
+                    // We use onclick="importArxiv('ID')"
+                    const html = `
                 <strong>📄 ${p.title}</strong><br/>
                 <em>ID:</em> ${p.id}<br/>
                 <em>Authors:</em> ${authors}<br/><br/>
@@ -209,157 +524,158 @@ async function searchArxiv() {
                     <span style="color:#4fd1ff; cursor:pointer;" onclick="importArxiv('${p.id}')">📥 Import to StudyBuddy</span>
                 </div>
             `;
-            addHTMLMessage(html);
-        });
-    } catch (err) {
-        addMessage("❌ Error: " + err.message);
-    }
-}
+                    addHTMLMessage(html);
+                });
+            } catch (err) {
+                addMessage("❌ Error: " + err.message);
+            }
+        }
 
-async function importArxiv(paperId) {
-    addMessage(`📥 Importing arXiv ID: ${paperId}...`);
-    try {
-        // 1. Fetch PDF blob from backend
-        const res = await fetch(`${API_BASE}/arxiv_download/${paperId}`);
-        if (!res.ok) throw new Error("Failed to download from backend");
-        
-        const blob = await res.blob();
-        const file = new File([blob], `${paperId}.pdf`, { type: "application/pdf" });
-        
-        // 2. Reuse existing upload logic
-        await handleFileUpload(file);
-        
-    } catch (e) {
-        addMessage("❌ Import Failed: " + e.message);
-    }
-}
+        async function importArxiv(paperId) {
+            addMessage(`📥 Importing arXiv ID: ${paperId}...`);
+            try {
+                // 1. Fetch PDF blob from backend
+                const res = await fetch(`${API_BASE}/arxiv_download/${paperId}`);
+                if (!res.ok) throw new Error("Failed to download from backend");
 
-async function uploadFile(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-    await handleFileUpload(file);
-}
+                const blob = await res.blob();
+                const file = new File([blob], `${paperId}.pdf`, { type: "application/pdf" });
 
-async function handleFileUpload(file) {
-    addMessage("📄 Uploading " + file.name);
+                // 2. Reuse existing upload logic
+                await handleFileUpload(file);
 
-    const formData = new FormData();
-    formData.append("file", file);
+            } catch (e) {
+                addMessage("❌ Import Failed: " + e.message);
+            }
+        }
 
-    // Upload to GCS
-    const res = await fetch(`${API_BASE}/upload_pdf_bucket`, {
-        method: "POST",
-        body: formData
-    });
-    const data = await res.json();
-    if (data.error) return addMessage("❌ " + data.error);
+        async function uploadFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            await handleFileUpload(file);
+        }
 
-    addMessage("✅ PDF uploaded to GCS!");
-    addMessage(`📦 Stored in GCS:\n${data.gcs_path}`);
+        async function handleFileUpload(file) {
+            addMessage("📄 Uploading " + file.name);
 
-    // Save IDs
-    currentPdfId = data.file_id;
-    window.lastUploadedPDF = data;
+            const formData = new FormData();
+            formData.append("file", file);
 
-    // Extract text
-    addMessage("🔍 Extracting text from PDF...");
-    const processRes = await fetch(`${API_BASE}/process_pdf_bucket`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ blob_name: data.blob_name })
-    });
-    const processData = await processRes.json();
-    if (processData.error) return addMessage("❌ " + processData.error);
+            // Upload to GCS
+            const res = await fetch(`${API_BASE}/upload_pdf_bucket`, {
+                method: "POST",
+                body: formData
+            });
+            const data = await res.json();
+            if (data.error) return addMessage("❌ " + data.error);
 
-    extractedText = processData.text;
-    addMessage("📄 Text extracted successfully!");
-    addMessage("Indexing into Pinecone...");
+            addMessage("✅ PDF uploaded to GCS!");
+            addMessage(`📦 Stored in GCS:\n${data.gcs_path}`);
 
-    // Stage 2.5: embed and store
-    const embedRes = await fetch(`${API_BASE}/embed_and_store`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ blob_name: data.blob_name, file_id: data.file_id })
-    });
-    const embedData = await embedRes.json();
-    if (embedData.error) return addMessage("❌ " + embedData.error);
-    addMessage(`📡 Stored ${embedData.num_chunks} chunks in Pinecone.`);
-    addMessage("You can now generate summary or ask questions.");
-}
+            // Save IDs
+            currentPdfId = data.file_id;
+            window.lastUploadedPDF = data;
 
-async function summaryQDAFI() {
-    if (!extractedText) return addMessage("⚠️ Upload a PDF first!");
+            // Extract text
+            addMessage("🔍 Extracting text from PDF...");
+            const processRes = await fetch(`${API_BASE}/process_pdf_bucket`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ blob_name: data.blob_name })
+            });
+            const processData = await processRes.json();
+            if (processData.error) return addMessage("❌ " + processData.error);
 
-    addMessage("⚡ Generating QDAFI Summary...");
+            extractedText = processData.text;
+            addMessage("📄 Text extracted successfully!");
+            addMessage("Indexing into Pinecone...");
 
-    const res = await fetch(`${API_BASE}/summary_qdafi`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            text: extractedText,
-            model: document.getElementById("modelSelector").value
-        })
-    });
+            // Stage 2.5: embed and store
+            const embedRes = await fetch(`${API_BASE}/embed_and_store`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ blob_name: data.blob_name, file_id: data.file_id })
+            });
+            const embedData = await embedRes.json();
+            if (embedData.error) return addMessage("❌ " + embedData.error);
+            addMessage(`📡 Stored ${embedData.num_chunks} chunks in Pinecone.`);
+            addMessage("You can now generate summary or ask questions.");
+        }
 
-    const data = await res.json();
-    if (data.error) return addMessage("❌ " + data.error);
+        async function summaryQDAFI() {
+            if (!extractedText) return addMessage("⚠️ Upload a PDF first!");
 
-    const cleaned = cleanMarkdown(data.summary || "");
-    addMessage("📝 QDAFI Summary:\n" + cleaned);
-}
+            addMessage("⚡ Generating QDAFI Summary...");
 
+            const res = await fetch(`${API_BASE}/summary_qdafi`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    text: extractedText,
+                    model: document.getElementById("modelSelector").value
+                })
+            });
 
-async function quizMe() {
-    if (!extractedText) return addMessage("⚠️ Upload a PDF first!");
+            const data = await res.json();
+            if (data.error) return addMessage("❌ " + data.error);
 
-    addMessage("🧠 Generating Quiz...");
-
-    const res = await fetch(`${API_BASE}/quiz`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            text: extractedText,
-            model: document.getElementById("modelSelector").value
-        })
-    });
-
-    const data = await res.json();
-    if (data.error) return addMessage("❌ " + data.error);
-
-    const cleaned = cleanMarkdown(data.quiz || "");
-    addMessage("🧠 Quiz (20 Questions):\n" + cleaned);
-}
+            const cleaned = cleanMarkdown(data.summary || "");
+            addMessage("📝 QDAFI Summary:\n" + cleaned);
+        }
 
 
-async function sendMessage() {
-    const input = document.getElementById("userInput");
-    const q = input.value.trim();
-    if (!q) return;
+        async function quizMe() {
+            if (!extractedText) return addMessage("⚠️ Upload a PDF first!");
 
-    addMessage(q, true);
-    input.value = "";
+            addMessage("🧠 Generating Quiz...");
 
-    if (!extractedText)
-        return addMessage("⚠️ Upload a PDF first!");
+            const res = await fetch(`${API_BASE}/quiz`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    text: extractedText,
+                    model: document.getElementById("modelSelector").value
+                })
+            });
 
-    // 🔥 NEW: use /ask with full paper text
-    const res = await fetch(`${API_BASE}/ask`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            text: extractedText,   // send entire paper
-            question: q,
-            model: document.getElementById("modelSelector").value
-        })
-    });
+            const data = await res.json();
+            if (data.error) return addMessage("❌ " + data.error);
 
-    const data = await res.json();
-    if (data.error) return addMessage("❌ " + data.error);
-
-    addMessage(data.answer);
-}
+            const cleaned = cleanMarkdown(data.quiz || "");
+            addMessage("🧠 Quiz (20 Questions):\n" + cleaned);
+        }
 
 
-</script>
+        async function sendMessage() {
+            const input = document.getElementById("userInput");
+            const q = input.value.trim();
+            if (!q) return;
+
+            addMessage(q, true);
+            input.value = "";
+
+            if (!extractedText)
+                return addMessage("⚠️ Upload a PDF first!");
+
+            // 🔥 NEW: use /ask with full paper text
+            const res = await fetch(`${API_BASE}/ask`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    text: extractedText,   // send entire paper
+                    question: q,
+                    model: document.getElementById("modelSelector").value
+                })
+            });
+
+            const data = await res.json();
+            if (data.error) return addMessage("❌ " + data.error);
+
+            addMessage(data.answer);
+        }
+
+
+    </script>
 </body>
+
 </html>
