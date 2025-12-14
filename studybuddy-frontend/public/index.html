@@ -196,7 +196,19 @@ async function searchArxiv() {
             const snippet = p.summary ? p.summary.substring(0, 300) : "";
             const extra = (p.summary && p.summary.length > 300) ? "..." : "";
             const authors = Array.isArray(p.authors) && p.authors.length > 0 ? p.authors.join(", ") : "Unknown";
-            const html = `<strong>📄 ${p.title}</strong><br/><em>ID:</em> ${p.id}<br/><em>Authors:</em> ${authors}<br/><br/>${snippet}${extra}<br/><br/><a href="${API_BASE}/arxiv_download/${p.id}" target="_blank">➡️ Download PDF</a>`;
+            
+            // Add Import Button
+            // We use onclick="importArxiv('ID')"
+            const html = `
+                <strong>📄 ${p.title}</strong><br/>
+                <em>ID:</em> ${p.id}<br/>
+                <em>Authors:</em> ${authors}<br/><br/>
+                ${snippet}${extra}<br/><br/>
+                <div style="display:flex; gap:10px;">
+                    <a href="${API_BASE}/arxiv_download/${p.id}" target="_blank" style="color:#4fd1ff; text-decoration:none;">➡️ Download PDF</a>
+                    <span style="color:#4fd1ff; cursor:pointer;" onclick="importArxiv('${p.id}')">📥 Import to StudyBuddy</span>
+                </div>
+            `;
             addHTMLMessage(html);
         });
     } catch (err) {
@@ -204,9 +216,31 @@ async function searchArxiv() {
     }
 }
 
+async function importArxiv(paperId) {
+    addMessage(`📥 Importing arXiv ID: ${paperId}...`);
+    try {
+        // 1. Fetch PDF blob from backend
+        const res = await fetch(`${API_BASE}/arxiv_download/${paperId}`);
+        if (!res.ok) throw new Error("Failed to download from backend");
+        
+        const blob = await res.blob();
+        const file = new File([blob], `${paperId}.pdf`, { type: "application/pdf" });
+        
+        // 2. Reuse existing upload logic
+        await handleFileUpload(file);
+        
+    } catch (e) {
+        addMessage("❌ Import Failed: " + e.message);
+    }
+}
+
 async function uploadFile(event) {
     const file = event.target.files[0];
     if (!file) return;
+    await handleFileUpload(file);
+}
+
+async function handleFileUpload(file) {
     addMessage("📄 Uploading " + file.name);
 
     const formData = new FormData();
