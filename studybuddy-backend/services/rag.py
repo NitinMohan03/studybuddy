@@ -31,9 +31,9 @@ init_clients()
 
 EMBEDDING_MODEL = "openai/text-embedding-3-small"
 
-def get_embedding(text):
+def get_embeddings_batch(texts):
     """
-    Get embedding from OpenRouter using openai/text-embedding-3-small
+    Get embeddings for a list of texts using OpenRouter.
     """
     if not OPENROUTER_API_KEY:
         raise ValueError("OPENROUTER_API_KEY missing")
@@ -46,19 +46,30 @@ def get_embedding(text):
         "Content-Type": "application/json"
     }
     
-    # Text clean up
-    text = text.replace("\n", " ")
+    # Clean up texts
+    cleaned_texts = [t.replace("\n", " ") for t in texts]
     
     data = {
         "model": EMBEDDING_MODEL,
-        "input": text
+        "input": cleaned_texts
     }
     
-    response = requests.post(url, json=data, headers=headers)
-    if response.status_code != 200:
-        raise Exception(f"OpenRouter Embedding Error ({response.status_code}): {response.text}")
+    try:
+        response = requests.post(url, json=data, headers=headers, timeout=60)
+        if response.status_code != 200:
+            raise Exception(f"OpenRouter Embedding Error ({response.status_code}): {response.text}")
+            
+        json_data = response.json()
+        if "data" not in json_data:
+             raise Exception(f"Invalid API Response: {json_data}")
+             
+        # Ensure order
+        embeddings = [item["embedding"] for item in json_data["data"]]
+        return embeddings
         
-    return response.json()["data"][0]["embedding"]
+    except Exception as e:
+        print(f"Embedding Batch Error: {e}")
+        raise e
 
 def chunk_text(text, chunk_size=1000, overlap=100):
     chunks = []
@@ -71,47 +82,54 @@ def chunk_text(text, chunk_size=1000, overlap=100):
 
 def upsert_document(text, file_id):
     """
-    Chunks text, creates embeddings, and upserts to Pinecone.
+    Chunks text, creates embeddings in batches, and upserts to Pinecone.
     """
     if not index:
         if not init_clients():
             raise Exception("Pinecone not initialized")
 
     chunks = chunk_text(text)
+    print(f"Processing {len(chunks)} chunks for file {file_id}...")
+    
     vectors = []
     
-    print(f"Upserting {len(chunks)} chunks for file {file_id}...")
-
-    for i, chunk in enumerate(chunks):
+    # Process in batches of 20 to avoid payload limits
+    BATCH_SIZE = 20
+    
+    for i in range(0, len(chunks), BATCH_SIZE):
+        batch_chunks = chunks[i : i + BATCH_SIZE]
+        batch_indices = range(i, i + len(batch_chunks))
+        
         try:
-            embedding = get_embedding(chunk)
-            chunk_id = f"{file_id}_{i}"
+            print(f"Embedding batch {i} to {i+len(batch_chunks)}...")
+            embeddings = get_embeddings_batch(batch_chunks)
             
-            # Metadata is crucial for retrieving the actual text text later
-            metadata = {
-                "file_id": file_id,
-                "text": chunk,
-                "chunk_index": i
-            }
-            
-            vectors.append({
-                "id": chunk_id,
-                "values": embedding,
-                "metadata": metadata
-            })
-            
-            # Rate limiting / politeness
-            time.sleep(0.1) 
-            
+            for j, embedding in zip(batch_indices, embeddings):
+                chunk_text_val = chunks[j]
+                chunk_id = f"{file_id}_{j}"
+                
+                metadata = {
+                    "file_id": file_id,
+                    "text": chunk_text_val,
+                    "chunk_index": j
+                }
+                
+                vectors.append({
+                    "id": chunk_id,
+                    "values": embedding,
+                    "metadata": metadata
+                })
+                
         except Exception as e:
-            print(f"Error embedding chunk {i}: {e}")
+            print(f"Failed to embed batch starting at {i}: {e}")
             continue
 
-    # Batch upsert (Pinecone recommends 100 vectors per request)
-    batch_size = 100
-    for i in range(0, len(vectors), batch_size):
-        batch = vectors[i:i+batch_size]
-        if batch:
+    # Batch upsert to Pinecone (100 at a time)
+    if vectors:
+        print(f"Upserting {len(vectors)} vectors to Pinecone...")
+        UPSERT_BATCH_SIZE = 100
+        for i in range(0, len(vectors), UPSERT_BATCH_SIZE):
+            batch = vectors[i : i + UPSERT_BATCH_SIZE]
             index.upsert(vectors=batch)
         
     return len(vectors)
@@ -124,14 +142,19 @@ def query_pinecone(query, file_id=None, top_k=5):
         if not init_clients():
             raise Exception("Pinecone not initialized")
 
-    embedding = get_embedding(query)
+    # Reuse batch function for single query
+    embeddings = get_embeddings_batch([query])
+    if not embeddings:
+         raise Exception("Failed to embed query")
+    
+    query_embedding = embeddings[0]
     
     filter_dict = {}
     if file_id:
         filter_dict = {"file_id": {"$eq": file_id}}
         
     results = index.query(
-        vector=embedding,
+        vector=query_embedding,
         top_k=top_k,
         include_metadata=True,
         filter=filter_dict if file_id else None
@@ -143,3 +166,4 @@ def query_pinecone(query, file_id=None, top_k=5):
             contexts.append(match['metadata']['text'])
             
     return "\n\n".join(contexts)
+
