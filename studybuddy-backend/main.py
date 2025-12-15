@@ -58,6 +58,18 @@ def call_llm(prompt, model):
     return r.json()["choices"][0]["message"]["content"]
 
 # ===== ROUTES =====
+
+# ===== RAG SERVICE IMPORT =====
+rag = None
+rag_import_error = None
+try:
+    from services import rag
+    print("✅ RAG Module Imported")
+except Exception as e:
+    print(f"⚠️ RAG Import Failed: {e}")
+    rag_import_error = str(e)
+    rag = None
+
 @app.get("/")
 def home():
     return {"status": "backend running!"}
@@ -69,6 +81,29 @@ async def upload(file: UploadFile = File(...)):
     if not text.strip():
         return {"error": "Could not extract text from PDF"}
     return {"text": text}
+
+    return {"text": text}
+
+@app.post("/embed")
+async def embed_endpoint(data: dict):
+    """
+    Receives text and file_id, processes RAG.
+    """
+    if not rag:
+        return {"error": f"RAG Service not initialized. Import Error: {rag_import_error}"}
+
+    text = data.get("text", "")
+    file_id = data.get("file_id", "temp_doc")
+    
+    if not text:
+        return {"error": "No text provided"}
+        
+    try:
+        num_chunks = rag.upsert_document(text, file_id)
+        return {"status": "success", "chunks": num_chunks, "file_id": file_id}
+    except Exception as e:
+        print(f"Embedding Error: {e}")
+        return {"error": str(e)}
 
 @app.post("/summary")
 async def summary(data: dict):
@@ -84,8 +119,39 @@ async def ask(data: dict):
     text = data.get("text", "")
     question = data.get("question", "")
     model = data.get("model", "amazon/nova-2-lite-v1:free")
+    file_id = data.get("file_id", None) # Optional RAG
 
-    prompt = f"Paper:\n{text}\n\nAnswer this question based ONLY on the paper:\n{question}"
+    context = ""
+
+    # 1. Try RAG if file_id exists
+    if file_id and rag:
+        try:
+            print(f"RAG Search for file: {file_id}")
+            context = rag.query_pinecone(question, file_id)
+        except Exception as e:
+            print(f"RAG Error: {e}")
+            # Fallback to direct text if RAG fails
+            context = text[:20000]
+    else:
+        # Fallback to direct text context
+        context = text[:20000]
+
+    # 2. Construct Prompt (User's Template)
+    prompt = f"""
+    SYSTEM:
+    You are a research assistant.
+    Answer ONLY using the provided context.
+    If the answer is not present, say you do not know.
+
+    CONTEXT:
+    {context}
+
+    QUESTION:
+    {question}
+
+    Generate Answer using LLM.
+    """
+    
     answer = call_llm(prompt, model)
     return {"answer": answer}
 

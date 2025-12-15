@@ -1,6 +1,7 @@
 fastapi
 uvicorn
+python-multipart
 requests
 pdfminer.six
-python-multipart
 arxiv
+pinecone

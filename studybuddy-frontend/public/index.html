@@ -578,8 +578,27 @@
 
                 extractedText = data.text;
                 addMessage("✅ PDF Uploaded & Text Extracted!");
-                addMessage(`📄 Extracted ${extractedText.length} characters.`);
-                addMessage("You can now generate summary or ask questions.");
+
+                // --- RAG EMBEDDING STEP ---
+                addMessage("🧠 Generating Embeddings for RAG...");
+                // Generate a simple ID based on timestamp
+                currentPdfId = "doc_" + Date.now();
+
+                const embedRes = await fetch(`${API_BASE}/embed`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: extractedText, file_id: currentPdfId })
+                });
+
+                const embedData = await embedRes.json();
+
+                if (embedData.status === "success") {
+                    addMessage(`📡 RAG Ready! Indexed ${embedData.chunks} chunks.`);
+                } else {
+                    addMessage(`⚠️ RAG Warning: ${embedData.error || "Unknown error"}. Continuing with basic text mode.`);
+                }
+
+                addMessage("You can now ask questions with enhanced accuracy!");
 
             } catch (e) {
                 addMessage("❌ Error: " + e.message);
@@ -647,9 +666,10 @@
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    text: extractedText,   // send entire paper
+                    text: extractedText,   // send entire paper key (for fallback)
                     question: q,
-                    model: document.getElementById("modelSelector").value
+                    model: document.getElementById("modelSelector").value,
+                    file_id: currentPdfId // Trigger RAG
                 })
             });
 
