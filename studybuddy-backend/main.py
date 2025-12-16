@@ -141,17 +141,17 @@ async def ask(data: dict):
         # Fallback to direct text context
         context = text[:20000]
 
-    # 2. Construct Prompt (No History)
+    # 2. Construct Prompt (Hybrid RAG + Chat)
     prompt = f"""
     SYSTEM:
-    You are a research assistant.
+    You are a helpful research assistant called StudyBuddy.
     
     INSTRUCTIONS:
-    1. Answer the QUESTION based primarily on the provided CONTEXT.
-    2. If the CONTEXT doesn't contain the answer, say "I don't know based on this document." 
-    3. Do NOT hallucinate facts not present in the CONTEXT.
+    1. **Conversational Queries**: If the user asks a general question, greeting, or something unrelated to the document (e.g., "Hi", "How are you?", "What is 2+2?"), answer naturally and helpfully using your general knowledge.
+    2. **Document Queries**: If the user asks a question about the uploaded document, answer **strictly** based on the provided CONTEXT.
+    3. **Missing Info**: If the user specifically asks for information *from the document* that is not present in the CONTEXT, state that it is not found in the provided text. do NOT hallucinate facts about the document.
 
-    CONTEXT:
+    CONTEXT from Document:
     {context}
 
     QUESTION:

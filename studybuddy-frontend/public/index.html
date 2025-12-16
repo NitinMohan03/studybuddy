@@ -504,11 +504,6 @@
             const q = input?.value?.trim();
             if (!q) return;
 
-            if (!AppState.hasAnyContext()) {
-                addMessage("⚠️ Upload a PDF first.");
-                return;
-            }
-
             if (!AppState.isLoggedIn()) {
                 addMessage("⚠️ Please login first.");
                 return;
