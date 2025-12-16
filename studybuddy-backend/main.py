@@ -120,7 +120,7 @@ async def ask(data: dict):
     question = data.get("question", "")
     model = data.get("model", "amazon/nova-2-lite-v1:free")
     file_id = data.get("file_id", None) # Optional RAG
-
+    
     context = ""
 
     # 1. Try RAG if file_id exists
@@ -128,20 +128,28 @@ async def ask(data: dict):
         try:
             print(f"RAG Search for file: {file_id}")
             context = rag.query_pinecone(question, file_id)
+            
+            # FAILSAFE: If RAG indexing isn't done yet, fallback to raw text
+            if not context and text:
+                print("RAG returned empty content. Falling back to raw text.")
+                context = text[:20000]
+
         except Exception as e:
             print(f"RAG Error: {e}")
-            # Fallback to direct text if RAG fails
             context = text[:20000]
     else:
         # Fallback to direct text context
         context = text[:20000]
 
-    # 2. Construct Prompt (User's Template)
+    # 2. Construct Prompt (No History)
     prompt = f"""
     SYSTEM:
     You are a research assistant.
-    Answer ONLY using the provided context.
-    If the answer is not present, say you do not know.
+    
+    INSTRUCTIONS:
+    1. Answer the QUESTION based primarily on the provided CONTEXT.
+    2. If the CONTEXT doesn't contain the answer, say "I don't know based on this document." 
+    3. Do NOT hallucinate facts not present in the CONTEXT.
 
     CONTEXT:
     {context}
@@ -149,7 +157,7 @@ async def ask(data: dict):
     QUESTION:
     {question}
 
-    Generate Answer using LLM.
+    Generate Answer:
     """
     
     answer = call_llm(prompt, model)
@@ -157,15 +165,53 @@ async def ask(data: dict):
 
 @app.post("/summary_qdafi")
 async def summary_qdafi_endpoint(data: dict):
-    # Alias for /summary to match frontend
-    return await summary(data)
+    text = data.get("text", "")
+    model = data.get("model", "amazon/nova-2-lite-v1:free")
+
+    prompt = f"""
+    INSTRUCTIONS:
+    Summarize the provided text using the QDAFI method. Follow the specific definitions and formatting below explicitly.
+    
+    FORMATTING RULES:
+    - Use H2 headers (##) for each letter (e.g. ## Q — Question/Hypothesis).
+    - Start each section with the specific guiding question in Bold.
+    - Use bullet points for the answer content.
+    - Be concise but comprehensive.
+
+    STRUCTURE:
+
+    ## Q — Question/Hypothesis
+    **What problem did the authors try to solve?**
+    (Extract the core research question or hypothesis here)
+
+    ## D — Data/Methods
+    **What did they do?**
+    (Describe the methodology, data sources, experiments, or study design)
+
+    ## A — Analysis/Results
+    **What did the data show?**
+    (Summarize the data analysis, key evidence, or observations)
+
+    ## F — Findings/Results
+    **Key result**
+    (State the primary conclusions or outcomes derived from the analysis)
+
+    ## I — Interpretation/Implications
+    **What does it mean?**
+    (Explain the broader significance, implications, or interpretation of the findings)
+
+    TEXT TO SUMMARIZE:
+    {text[:30000]}
+    """
+    answer = call_llm(prompt, model)
+    return {"summary": answer}
 
 @app.post("/quiz")
 async def quiz_endpoint(data: dict):
     text = data.get("text", "")
     model = data.get("model", "amazon/nova-2-lite-v1:free")
     
-    prompt = f"Generate a 5-question multiple choice quiz based on this text:\n\n{text}\n\nFormat: Question, Options, Correct Answer."
+    prompt = f"Generate a 15-question multiple choice quiz based on this text:\n\n{text[:30000]}\n\nFormat: Question, Options, Correct Answer."
     answer = call_llm(prompt, model)
     return {"quiz": answer}
 

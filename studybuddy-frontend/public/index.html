@@ -5,123 +5,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>StudyBuddyAI</title>
-    <!-- FIREBASE IMPORTS -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-        import {
-            getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
-        } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
-        import {
-            getFirestore, collection, addDoc, query, where, orderBy, getDocs
-        } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-        const firebaseConfig = {
-            apiKey: "AIzaSyCCluaHmfBOD1VO1NihlyNQOoOeO9TE31E",
-            authDomain: "studybuddyai-425.firebaseapp.com",
-            projectId: "studybuddyai-425",
-            storageBucket: "studybuddyai-425.firebasestorage.app",
-            messagingSenderId: "317451599238",
-            appId: "1:317451599238:web:66a89cf6873f89fe9a8007"
-        };
-        // INIT
-        const app = initializeApp(firebaseConfig);
-        const auth = getAuth(app);
-        const provider = new GoogleAuthProvider();
-        const db = getFirestore(app);
-
-        let currentUser = null;
-
-        // -------- SIGN IN ----------
-        window.googleLogin = async function () {
-            try {
-                await signInWithPopup(auth, provider);
-                // State change handled by onAuthStateChanged
-            } catch (e) {
-                console.error(e);
-            }
-        };
-
-        window.googleLogout = async function () {
-            try {
-                await signOut(auth);
-                // State change handled by onAuthStateChanged
-            } catch (e) {
-                console.error(e);
-            }
-        };
-
-        // -------- ON LOGIN CHANGE ----------
-        onAuthStateChanged(auth, (user) => {
-            if (user) {
-                currentUser = user;
-                document.getElementById("loginBtn").style.display = "none";
-                document.getElementById("userProfile").style.display = "block";
-                document.getElementById("userName").innerText = `Hi, ${user.displayName}`;
-                loadChatHistory();
-            } else {
-                currentUser = null;
-                document.getElementById("loginBtn").style.display = "block";
-                document.getElementById("userProfile").style.display = "none";
-                document.getElementById("userName").innerText = "";
-                document.getElementById("messages").innerHTML = "";
-            }
-        });
-
-        // -------- SAVE MESSAGE ----------
-        async function saveMessage(role, text) {
-            if (!currentUser) return;
-            await addDoc(collection(db, "messages"), {
-                userId: currentUser.uid,
-                role: role,
-                text: text,
-                timestamp: Date.now()
-            });
-        }
-
-        // -------- LOAD HISTORY ----------
-        async function loadChatHistory() {
-            if (!currentUser) return;
-
-            const q = query(
-                collection(db, "messages"),
-                where("userId", "==", currentUser.uid),
-                orderBy("timestamp", "asc")
-            );
-
-            const snapshot = await getDocs(q);
-            snapshot.forEach(doc => {
-                const msg = doc.data();
-                appendMsg(msg.text, msg.role === "user");
-            });
-        }
-
-        // expose functions globally
-        window.saveMessage = saveMessage;
-        window.loadChatHistory = loadChatHistory;
-    </script>
-    <!-- MARKED.JS for Markdown Rendering -->
+    <!-- Markdown renderer -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
     <style>
-        /* ChatGPT Style Polish */
         :root {
             --sidebar-bg: #202123;
             --main-bg: #ffffff;
             --text-primary: #343541;
             --text-secondary: #6e6e80;
-            --input-bg: #ffffff;
             --border-color: #d9d9e3;
             --btn-hover: #2A2B32;
-            --nyu-violet: #57068c;
-            --nyu-light-violet: #8900e1;
+            --active-chat: #343541;
         }
 
         body {
             margin: 0;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
-            background: var(--main-bg);
-            color: var(--text-primary);
+            font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
             overflow: hidden;
             display: flex;
+            background: var(--main-bg);
+            color: var(--text-primary);
         }
 
         .container {
@@ -130,7 +35,6 @@
             height: 100vh;
         }
 
-        /* SIDEBAR */
         .sidebar {
             width: 260px;
             background: var(--sidebar-bg);
@@ -139,14 +43,6 @@
             flex-direction: column;
             color: #ececf1;
             flex-shrink: 0;
-        }
-
-        .sidebar h2 {
-            font-size: 0.8rem;
-            text-transform: uppercase;
-            color: #8e8ea0;
-            margin: 20px 10px 10px;
-            font-weight: 500;
         }
 
         .btn-sidebar {
@@ -160,14 +56,17 @@
             color: #ececf1;
             transition: background 0.2s;
             margin-bottom: 2px;
-            text-decoration: none;
+            user-select: none;
         }
 
         .btn-sidebar:hover {
             background-color: var(--btn-hover);
         }
 
-        /* New Chat / Upload Style */
+        .btn-sidebar.active {
+            background-color: var(--active-chat);
+        }
+
         .btn-new-chat {
             border: 1px solid rgba(255, 255, 255, 0.2);
             border-radius: 6px;
@@ -190,7 +89,6 @@
             margin: 10px 0;
         }
 
-        /* User Profile in Sidebar */
         .user-profile {
             margin-top: auto;
             border-top: 1px solid rgba(255, 255, 255, 0.1);
@@ -199,16 +97,13 @@
 
         .btn-signout {
             color: #ef4444;
-            /* Red for logout */
         }
 
-        /* MAIN CHAT AREA */
         .chat-panel {
             flex: 1;
             display: flex;
             flex-direction: column;
             background: linear-gradient(135deg, #ffffff 0%, #f3f0ff 100%);
-            /* Subtle NYU Gradient */
             position: relative;
         }
 
@@ -216,7 +111,6 @@
             flex: 1;
             overflow-y: auto;
             padding-bottom: 120px;
-            /* Space for input */
             scroll-behavior: smooth;
         }
 
@@ -243,33 +137,26 @@
         .avatar {
             width: 30px;
             height: 30px;
-            border-radius: 2px;
+            border-radius: 4px;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
+            color: white;
+            font-weight: 700;
         }
 
         .avatar-user {
             background: #5436DA;
-            color: white;
-            border-radius: 4px;
         }
 
         .avatar-ai {
             background: #19c37d;
-            color: white;
-            border-radius: 4px;
         }
 
         .text-content {
             flex: 1;
             overflow-wrap: break-word;
-        }
-
-        .text-content strong {
-            font-weight: 600;
-            color: #1f1f1f;
         }
 
         .text-content a {
@@ -281,7 +168,6 @@
             text-decoration: underline;
         }
 
-        /* INPUT AREA */
         .input-container {
             position: absolute;
             bottom: 0;
@@ -294,10 +180,9 @@
         }
 
         .input-box {
-            position: relative;
             width: 100%;
             max-width: 768px;
-            background: #ffffff;
+            background: #fff;
             border: 1px solid rgba(0, 0, 0, 0.1);
             box-shadow: 0 0 15px rgba(0, 0, 0, 0.1);
             border-radius: 12px;
@@ -314,7 +199,6 @@
             font-size: 1rem;
             outline: none;
             color: var(--text-primary);
-            font-family: inherit;
         }
 
         .send-btn {
@@ -346,21 +230,12 @@
             font-weight: 800;
             font-size: 3rem;
             letter-spacing: -1.5px;
-            font-family: 'Inter', sans-serif;
         }
 
-        /* Utilities */
-        ::-webkit-scrollbar {
-            width: 8px;
-        }
-
-        ::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        ::-webkit-scrollbar-thumb {
-            background: #cdcdcd;
-            border-radius: 4px;
+        .muted {
+            font-size: 0.75rem;
+            color: #8e8ea0;
+            padding-left: 10px;
         }
     </style>
 </head>
@@ -373,42 +248,24 @@
                 <span style="font-size:1.2rem;">+</span> <span style="font-weight:500;">New Upload</span>
             </div>
 
-            <input id="fileInput" type="file" accept="application/pdf" style="display: none;"
+            <input id="fileInput" type="file" accept="application/pdf" style="display:none;"
                 onchange="uploadFile(event)" />
 
             <div id="loginBtn" class="btn-sidebar" onclick="googleLogin()">
                 <span>🔐</span> Login with Google
             </div>
 
-            <div class="btn-sidebar" onclick="summaryQDAFI()">
-                <span>⚡</span> Summary QDAFI
-            </div>
-
-            <div class="btn-sidebar" onclick="quizMe()">
-                <span>🧠</span> Quiz Me
-            </div>
-
-            <div class="btn-sidebar" onclick="searchArxiv()">
-                <span>🔍</span> Search arXiv
-            </div>
-
-            <!-- Spacer -->
-            <div style="flex:1;"></div>
+            <div class="btn-sidebar" onclick="summaryQDAFI()"><span>⚡</span> Summary QDAFI</div>
+            <div class="btn-sidebar" onclick="quizMe()"><span>🧠</span> Quiz Me</div>
+            <div class="btn-sidebar" onclick="searchArxiv()"><span>🔍</span> Search arXiv</div>
 
             <div id="userProfile" class="user-profile" style="display:none;">
                 <div id="userName" style="padding: 10px; font-weight: 500; color:white;"></div>
-                <div class="btn-sidebar btn-signout" onclick="googleLogout()">
-                    <svg style="width:16px; height:16px; margin-right:8px; fill:none; stroke:currentColor; stroke-width:2;"
-                        viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round"
-                            d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                    </svg>
-                    Sign Out
-                </div>
+                <div class="btn-sidebar btn-signout" onclick="googleLogout()">Sign Out</div>
             </div>
 
             <div style="margin-top:10px;">
-                <label style="font-size:0.75rem; color:#8e8ea0; padding-left:10px;">Model</label>
+                <label class="muted">Model</label>
                 <select id="modelSelector"
                     style="width:100%; padding:8px; border-radius:4px; margin-top:5px; background:#40414f; color:white; border:1px solid #565869; outline:none;">
                     <option value="amazon/nova-2-lite-v1:free">Amazon Nova 2 Lite</option>
@@ -438,248 +295,365 @@
         </div>
     </div>
 
-    <script>
-        const API_BASE = "https://studybuddy-backend-317451599238.us-central1.run.app"; // Update to your Cloud Run URL
-        let extractedText = "";
-        let currentPdfId = "";
-        function renderMarkdown(text) {
-            // Use marked.parse to convert MD to HTML
-            return marked.parse(text);
+    <!-- APP LOGIC -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getFirestore, collection, addDoc, query, where, orderBy, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        /* -------------------- CONFIG -------------------- */
+        const firebaseConfig = {
+            apiKey: "AIzaSyCCluaHmfBOD1VO1NihlyNQOoOeO9TE31E",
+            authDomain: "studybuddyai-425.firebaseapp.com",
+            projectId: "studybuddyai-425",
+            storageBucket: "studybuddyai-425.firebasestorage.app",
+            messagingSenderId: "317451599238",
+            appId: "1:317451599238:web:66a89cf6873f89fe9a8007"
+        };
+
+        const API_BASE = "https://studybuddy-backend-317451599238.us-central1.run.app";
+
+        /* -------------------- INIT -------------------- */
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const provider = new GoogleAuthProvider();
+        const db = getFirestore(app);
+
+        /* -------------------- STATE -------------------- */
+        window.AppState = {
+            user: null,
+            currentPdfId: null,
+            extractedText: null,
+
+            setUser(user) { this.user = user; },
+
+            reset() {
+                this.currentPdfId = null;
+                this.extractedText = null;
+            },
+
+            setContext(fileId, text) {
+                this.currentPdfId = fileId;
+                this.extractedText = text ?? null;
+            },
+
+            hasRagContext() { return !!this.currentPdfId; },
+            hasTextContext() { return !!this.extractedText; },
+            hasAnyContext() { return this.hasRagContext() || this.hasTextContext(); },
+            isLoggedIn() { return !!this.user; }
+        };
+
+        /* -------------------- SAFE DOM -------------------- */
+        const $ = (id) => document.getElementById(id);
+
+        function safeSetDisplay(id, display) {
+            const el = $(id);
+            if (el) el.style.display = display;
         }
 
+        /* -------------------- UI MSG RENDER -------------------- */
+        function renderMarkdown(text) {
+            try { return marked.parse(text ?? ""); } catch { return (text ?? "").replace(/\n/g, "<br>"); }
+        }
 
-        // Helper to append HTML content as a message in ChatGPT style
-        function addHTMLMessage(html, isUser = false) {
-            const container = document.getElementById("messages");
+        function addMessage(text, isUser = false) {
+            const container = $("messages");
+            if (!container) return;
+
+            // remove title on first message
+            const title = container.querySelector("h1.title");
+            if (title) title.remove();
 
             const row = document.createElement("div");
-            row.classList.add("msg-row");
-            if (!isUser) row.classList.add("ai-row");
+            row.className = `msg-row ${isUser ? "" : "ai-row"}`;
 
             const content = document.createElement("div");
-            content.classList.add("msg-content");
+            content.className = "msg-content";
 
-            // Avatar
             const avatar = document.createElement("div");
-            avatar.classList.add("avatar");
-            avatar.classList.add(isUser ? "avatar-user" : "avatar-ai");
-            avatar.innerText = isUser ? "U" : "AI"; // Simple fallback
+            avatar.className = `avatar ${isUser ? "avatar-user" : "avatar-ai"}`;
+            avatar.textContent = isUser ? "U" : "AI";
 
-            // Text
             const textDiv = document.createElement("div");
-            textDiv.classList.add("text-content");
-            textDiv.innerHTML = html;
+            textDiv.className = "text-content";
+            textDiv.innerHTML = isUser ? (text ?? "").replace(/\n/g, "<br>") : renderMarkdown(text);
 
             content.appendChild(avatar);
             content.appendChild(textDiv);
             row.appendChild(content);
-
             container.appendChild(row);
+
             container.scrollTop = container.scrollHeight;
-
-            // Auto-scroll the main window as well if needed
-            window.scrollTo(0, document.body.scrollHeight);
         }
 
-        function addMessage(text, isUser = false) {
-            // Render markdown if it's from AI, or just text if user
-            // But usually user input is plain text. 
-            // Let's treat all as potential markdown for consistency or just AI.
-            // If isUser, we typically just show text, but for ChatGPT simplicity:
-            const html = isUser ? text.replace(/\n/g, "<br>") : renderMarkdown(text);
-            addHTMLMessage(html, isUser);
+        function resetMessagesToTitle() {
+            const container = $("messages");
+            if (!container) return;
+            container.innerHTML = `<h1 class="title">StudyBuddyAI</h1>`;
         }
 
-        // Search arXiv for a query string and display results in the chat panel.
-        async function searchArxiv() {
+        /* -------------------- FIRESTORE -------------------- */
+        async function loadChatHistory() {
+            if (!AppState.isLoggedIn()) return;
+
+            // Clear UI first? Maybe not if we want to append? 
+            // Actually usually on login we clear and load.
+            const container = $("messages");
+            if (container) container.innerHTML = `<h1 class="title">StudyBuddyAI</h1>`;
+
+            const q = query(
+                collection(db, "messages"),
+                where("userId", "==", AppState.user.uid),
+                orderBy("timestamp", "asc")
+            );
+
+            const snap = await getDocs(q);
+            snap.forEach(d => {
+                const msg = d.data();
+                addMessage(msg.text, msg.role === "user");
+            });
+        }
+
+        async function saveMessage(role, text) {
+            if (!AppState.isLoggedIn()) return;
+            await addDoc(collection(db, "messages"), {
+                userId: AppState.user.uid,
+                role,
+                text,
+                timestamp: Date.now()
+            });
+        }
+
+        /* -------------------- AUTH -------------------- */
+        window.googleLogin = async () => {
+            try {
+                await signInWithPopup(auth, provider);
+            } catch (e) {
+                console.error(e);
+                addMessage("❌ Login failed. Check console.");
+            }
+        };
+
+        window.googleLogout = async () => {
+            try {
+                await signOut(auth);
+                location.reload();
+            } catch (e) { console.error(e); }
+        };
+
+        /* -------------------- BACKEND CALLS -------------------- */
+        async function postJson(url, payload) {
+            const res = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            return res.json();
+        }
+
+        /* -------------------- UPLOAD FLOW -------------------- */
+        window.uploadFile = async (event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+
+            if (!AppState.isLoggedIn()) {
+                addMessage("⚠️ Please login first.");
+                event.target.value = "";
+                return;
+            }
+
+            addMessage(`📄 Uploading ${file.name}...`);
+
+            try {
+                // 1) Upload + extract
+                const formData = new FormData();
+                formData.append("file", file);
+
+                const upRes = await fetch(`${API_BASE}/upload`, { method: "POST", body: formData });
+                const upData = await upRes.json();
+                if (upData.error) throw new Error(upData.error);
+                if (!upData.text) throw new Error("No text extracted");
+
+                // 2) Set Context & Prompt
+                const fileId = "doc_" + Date.now();
+                AppState.setContext(fileId, upData.text);
+
+                addMessage("🧠 Indexing chunks for RAG...");
+
+                // 3) Embed (RAG)
+                postJson(`${API_BASE}/embed`, { text: upData.text, file_id: fileId })
+                    .then(res => {
+                        if (res.status === "success") addMessage("📡 RAG is ready.");
+                        else addMessage("⚠️ RAG indexing failed.");
+                    })
+                    .catch(err => addMessage("⚠️ RAG Error: " + err.message));
+
+                addMessage("✅ Upload complete. Ask a question!");
+
+            } catch (e) {
+                console.error(e);
+                addMessage("❌ Upload failed: " + e.message);
+            } finally {
+                event.target.value = "";
+            }
+        };
+
+        /* -------------------- ASK -------------------- */
+        window.sendMessage = async () => {
+            const input = $("userInput");
+            const q = input?.value?.trim();
+            if (!q) return;
+
+            if (!AppState.hasAnyContext()) {
+                addMessage("⚠️ Upload a PDF first.");
+                return;
+            }
+
+            if (!AppState.isLoggedIn()) {
+                addMessage("⚠️ Please login first.");
+                return;
+            }
+
+            addMessage(q, true);
+            saveMessage("user", q);
+            input.value = "";
+
+            try {
+                const payload = {
+                    question: q,
+                    model: $("modelSelector")?.value,
+                    file_id: AppState.currentPdfId // RAG
+                };
+
+                // Fallback text if needed
+                if (!payload.file_id && AppState.extractedText) payload.text = AppState.extractedText;
+
+                const data = await postJson(`${API_BASE}/ask`, payload);
+                if (data.error) throw new Error(data.error);
+
+                addMessage(data.answer || "(no answer)");
+                saveMessage("ai", data.answer || "");
+            } catch (e) {
+                console.error(e);
+                addMessage("❌ Ask failed: " + e.message);
+            }
+        };
+
+        /* -------------------- SUMMARY / QUIZ -------------------- */
+        window.summaryQDAFI = async () => {
+            if (!AppState.isLoggedIn()) return addMessage("⚠️ Please login first.");
+            if (!AppState.hasTextContext()) return addMessage("⚠️ Upload a PDF first (summary uses extracted text).");
+
+            addMessage("⚡ Generating QDAFI Summary...");
+            try {
+                const data = await postJson(`${API_BASE}/summary_qdafi`, {
+                    text: AppState.extractedText,
+                    model: $("modelSelector")?.value
+                });
+                if (data.error) throw new Error(data.error);
+                addMessage(data.summary || "(no summary)");
+            } catch (e) {
+                console.error(e);
+                addMessage("❌ Summary failed: " + e.message);
+            }
+        };
+
+        window.quizMe = async () => {
+            if (!AppState.isLoggedIn()) return addMessage("⚠️ Please login first.");
+            if (!AppState.hasTextContext()) return addMessage("⚠️ Upload a PDF first (quiz uses extracted text).");
+
+            addMessage("🧠 Generating Quiz...");
+            try {
+                const data = await postJson(`${API_BASE}/quiz`, {
+                    text: AppState.extractedText,
+                    model: $("modelSelector")?.value
+                });
+                if (data.error) throw new Error(data.error);
+                addMessage(data.quiz || "(no quiz)");
+            } catch (e) {
+                console.error(e);
+                addMessage("❌ Quiz failed: " + e.message);
+            }
+        };
+
+        /* -------------------- ARXIV (unchanged contract) -------------------- */
+        window.searchArxiv = async () => {
             const q = prompt("Enter keywords to search on arXiv:");
             if (!q) return;
             addMessage("🔍 Searching arXiv for: " + q);
+
             try {
                 const res = await fetch(`${API_BASE}/arxiv_search?q=${encodeURIComponent(q)}`);
                 const data = await res.json();
-                if (data.error) {
-                    addMessage("❌ " + data.error);
-                    return;
-                }
-                if (!data.results || data.results.length === 0) {
+                if (data.error) throw new Error(data.error);
+
+                if (!data.results?.length) {
                     addMessage("No papers found.");
                     return;
                 }
+
                 data.results.forEach(p => {
-                    const snippet = p.summary ? p.summary.substring(0, 300) : "";
+                    const snippet = (p.summary || "").slice(0, 300);
                     const extra = (p.summary && p.summary.length > 300) ? "..." : "";
-                    const authors = Array.isArray(p.authors) && p.authors.length > 0 ? p.authors.join(", ") : "Unknown";
+                    const authors = Array.isArray(p.authors) ? p.authors.join(", ") : "Unknown";
 
-                    // Add Import Button
-                    // We use onclick="importArxiv('ID')"
-                    const html = `
-                <strong>📄 ${p.title}</strong><br/>
-                <em>ID:</em> ${p.id}<br/>
-                <em>Authors:</em> ${authors}<br/><br/>
-                ${snippet}${extra}<br/><br/>
-                <div style="display:flex; gap:10px;">
-                    <a href="${API_BASE}/arxiv_download/${p.id}" target="_blank" style="color:#0066cc; text-decoration:none;">➡️ Download PDF</a>
-                    <span style="color:#57068c; cursor:pointer;" onclick="importArxiv('${p.id}')">📥 Import to StudyBuddy</span>
-                </div>
-            `;
-                    addHTMLMessage(html);
+                    const html =
+                        `<strong>📄 ${p.title}</strong><br/>
+             <em>ID:</em> ${p.id}<br/>
+             <em>Authors:</em> ${authors}<br/><br/>
+             ${snippet}${extra}<br/><br/>
+             <div style="display:flex; gap:10px; margin-top:8px;">
+               <a href="${API_BASE}/arxiv_download/${p.id}" target="_blank" style="color:#0066cc; text-decoration:none;">➡️ Download PDF</a>
+               <span style="color:#57068c; cursor:pointer; font-weight:500;" onclick="window.importArxiv('${p.id}')">📥 Import to StudyBuddy</span>
+             </div>`;
+
+                    // render as AI msg
+                    addMessage(html);
                 });
-            } catch (err) {
-                addMessage("❌ Error: " + err.message);
+            } catch (e) {
+                console.error(e);
+                addMessage("❌ arXiv search failed: " + e.message);
             }
-        }
+        };
 
-        async function importArxiv(paperId) {
+        window.importArxiv = async (paperId) => {
             addMessage(`📥 Importing arXiv ID: ${paperId}...`);
             try {
-                // 1. Fetch PDF blob from backend
                 const res = await fetch(`${API_BASE}/arxiv_download/${paperId}`);
                 if (!res.ok) throw new Error("Failed to download from backend");
-
                 const blob = await res.blob();
                 const file = new File([blob], `${paperId}.pdf`, { type: "application/pdf" });
 
-                // 2. Reuse existing upload logic
-                await handleFileUpload(file);
-
+                // Reuse uploadFile logic by mocking the event structure
+                await window.uploadFile({ target: { files: [file], value: "" } });
             } catch (e) {
                 addMessage("❌ Import Failed: " + e.message);
             }
-        }
+        };
 
-        async function uploadFile(event) {
-            const file = event.target.files[0];
-            if (!file) return;
-            await handleFileUpload(file);
-        }
-
-        async function handleFileUpload(file) {
-            addMessage("📄 Uploading " + file.name);
-
-            const formData = new FormData();
-            formData.append("file", file);
-
-            try {
-                // Use simple /upload endpoint
-                const res = await fetch(`${API_BASE}/upload`, {
-                    method: "POST",
-                    body: formData
-                });
-
-                if (!res.ok) {
-                    throw new Error(`Upload failed: ${res.statusText}`);
-                }
-
-                const data = await res.json();
-                if (data.error) return addMessage("❌ " + data.error);
-
-                if (!data.text) return addMessage("❌ No text extracted");
-
-                extractedText = data.text;
-                addMessage("✅ PDF Uploaded & Text Extracted!");
-
-                // --- RAG EMBEDDING STEP ---
-                addMessage("🧠 Generating Embeddings for RAG...");
-                // Generate a simple ID based on timestamp
-                currentPdfId = "doc_" + Date.now();
-
-                const embedRes = await fetch(`${API_BASE}/embed`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ text: extractedText, file_id: currentPdfId })
-                });
-
-                const embedData = await embedRes.json();
-
-                if (embedData.status === "success") {
-                    addMessage(`📡 RAG Ready! Indexed ${embedData.chunks} chunks.`);
+        /* -------------------- STARTUP -------------------- */
+        function initAfterDomReady() {
+            // Auth callbacks may fire immediately; DOM is now ready.
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    AppState.setUser(user);
+                    safeSetDisplay("loginBtn", "none");
+                    safeSetDisplay("userProfile", "block");
+                    if ($("userName")) $("userName").innerText = `Hi, ${user.displayName}`;
+                    await loadChatHistory();
                 } else {
-                    addMessage(`⚠️ RAG Warning: ${embedData.error || "Unknown error"}. Continuing with basic text mode.`);
+                    AppState.setUser(null);
+                    AppState.reset();
+                    safeSetDisplay("loginBtn", "flex");
+                    safeSetDisplay("userProfile", "none");
+                    if ($("userName")) $("userName").innerText = "";
+                    // Clear messages
+                    resetMessagesToTitle();
                 }
-
-                addMessage("You can now ask questions with enhanced accuracy!");
-
-            } catch (e) {
-                addMessage("❌ Error: " + e.message);
-                console.error(e);
-            }
-        }
-
-        async function summaryQDAFI() {
-            if (!extractedText) return addMessage("⚠️ Upload a PDF first!");
-
-            addMessage("⚡ Generating QDAFI Summary...");
-
-            const res = await fetch(`${API_BASE}/summary_qdafi`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    text: extractedText,
-                    model: document.getElementById("modelSelector").value
-                })
             });
-
-            const data = await res.json();
-            if (data.error) return addMessage("❌ " + data.error);
-
-            const cleaned = renderMarkdown(data.summary || "");
-            addHTMLMessage(`<strong>📝 QDAFI Summary:</strong><br/>${cleaned}`);
         }
 
-
-        async function quizMe() {
-            if (!extractedText) return addMessage("⚠️ Upload a PDF first!");
-
-            addMessage("🧠 Generating Quiz...");
-
-            const res = await fetch(`${API_BASE}/quiz`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    text: extractedText,
-                    model: document.getElementById("modelSelector").value
-                })
-            });
-
-            const data = await res.json();
-            if (data.error) return addMessage("❌ " + data.error);
-
-            const cleaned = renderMarkdown(data.quiz || "");
-            addHTMLMessage(`<strong>🧠 Quiz (20 Questions):</strong><br/>${cleaned}`);
-        }
-
-
-        async function sendMessage() {
-            const input = document.getElementById("userInput");
-            const q = input.value.trim();
-            if (!q) return;
-
-            addMessage(q, true);
-            input.value = "";
-
-            if (!extractedText)
-                return addMessage("⚠️ Upload a PDF first!");
-
-            // 🔥 NEW: use /ask with full paper text
-            const res = await fetch(`${API_BASE}/ask`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    text: extractedText,   // send entire paper key (for fallback)
-                    question: q,
-                    model: document.getElementById("modelSelector").value,
-                    file_id: currentPdfId // Trigger RAG
-                })
-            });
-
-            const data = await res.json();
-            if (data.error) return addMessage("❌ " + data.error);
-
-            addMessage(data.answer);
-        }
-
-
+        document.addEventListener("DOMContentLoaded", initAfterDomReady);
     </script>
 </body>
 
