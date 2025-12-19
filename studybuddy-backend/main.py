@@ -1,4 +1,4 @@
-from fastapi import FastAPI, UploadFile, File
+from fastapi import FastAPI, UploadFile, File, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 import pdfminer.high_level
@@ -6,9 +6,14 @@ import io
 import os
 import requests
 import arxiv
+import uuid
+import time
 from fastapi.responses import StreamingResponse
+from auth import verify_token
+from firebase_admin import firestore
 
 app = FastAPI()
+db = firestore.client()
 
 # CORS for Firebase
 app.add_middleware(
@@ -91,38 +96,58 @@ def health_check():
     }
 
 @app.post("/upload")
-async def upload(file: UploadFile = File(...)):
+async def upload(file: UploadFile = File(...), token: dict = Depends(verify_token)):
+    uid = token['uid']
     bytes_data = await file.read()
     text = extract_pdf_text(bytes_data)
+    
     if not text.strip():
         return {"error": "Could not extract text from PDF"}
-    return {"text": text}
-
-    return {"text": text}
-
-@app.post("/embed")
-async def embed_endpoint(data: dict):
-    """
-    Receives text and file_id, processes RAG.
-    """
-    if not rag:
-        return {"error": f"RAG Service not initialized. Import Error: {rag_import_error}"}
-
-    text = data.get("text", "")
-    file_id = data.get("file_id", "temp_doc")
-    
-    if not text:
-        return {"error": "No text provided"}
         
-    try:
-        num_chunks = rag.upsert_document(text, file_id)
-        return {"status": "success", "chunks": num_chunks, "file_id": file_id}
-    except Exception as e:
-        print(f"Embedding Error: {e}")
-        return {"error": str(e)}
+    doc_id = str(uuid.uuid4())
+    filename = file.filename
+    
+    # 1. Store in Pinecone (Namespace = UID)
+    num_chunks = 0
+    if rag:
+        try:
+            print(f"Upserting to Namespace: {uid}")
+            num_chunks = rag.upsert_document(text, doc_id, namespace=uid)
+        except Exception as e:
+            print(f"RAG Upsert failed: {e}")
+            raise HTTPException(status_code=500, detail=f"RAG Indexing Failed: {str(e)}")
+
+    # 2. Create Document Record in Firestore
+    doc_ref = db.collection("users").document(uid).collection("documents").document(doc_id)
+    doc_data = {
+        "id": doc_id,
+        "filename": filename,
+        "created_at": time.time(),
+        "chunk_count": num_chunks,
+        "status": "ready"
+    }
+    doc_ref.set(doc_data)
+    
+    # 3. Set Last Active Doc
+    db.collection("users").document(uid).set({"lastActiveDocId": doc_id}, merge=True)
+
+    return {
+        "text": text,
+        "doc_id": doc_id,
+        "filename": filename
+    }
+
+@app.get("/documents")
+async def list_documents(token: dict = Depends(verify_token)):
+    uid = token['uid']
+    docs_ref = db.collection("users").document(uid).collection("documents").stream()
+    documents = []
+    for doc in docs_ref:
+        documents.append(doc.to_dict())
+    return {"documents": documents}
 
 @app.post("/summary")
-async def summary(data: dict):
+async def summary(data: dict, token: dict = Depends(verify_token)):
     text = data.get("text", "")
     model = data.get("model", "openai/gpt-5-chat")
 
@@ -131,29 +156,38 @@ async def summary(data: dict):
     return {"summary": answer}
 
 @app.post("/ask")
-async def ask(data: dict):
+async def ask(data: dict, token: dict = Depends(verify_token)):
     try:
+        uid = token['uid']
         text = data.get("text", "")
         question = data.get("question", "")
-        model = data.get("model", "amazon/nova-2-lite-v1:free")
-        file_id = data.get("file_id", None) # Optional RAG
+        model = data.get("model", "openai/gpt-5-chat")
+        file_id = data.get("file_id", None) 
         
         context = ""
 
         # 1. Try RAG if file_id exists
         if file_id and rag:
-            try:
-                print(f"RAG Search for file: {file_id}")
-                context = rag.query_pinecone(question, file_id)
-                
-                # FAILSAFE: If RAG indexing isn't done yet, fallback to raw text
-                if not context and text:
-                    print("RAG returned empty content. Falling back to raw text.")
-                    context = text[:20000]
+            # Security Check: Does user own this file?
+            doc_ref = db.collection("users").document(uid).collection("documents").document(file_id)
+            doc = doc_ref.get()
+            if not doc.exists:
+                print(f"Access Denied: User {uid} tried to access doc {file_id}")
+                # We can either error out or fall back to text. 
+                # Let's fail safe -> empty context if unauthorized.
+            else:
+                try:
+                    print(f"RAG Search for file: {file_id} (Namespace: {uid})")
+                    # Pass Namespace = UID to query_pinecone
+                    context = rag.query_pinecone(question, file_id, namespace=uid)
+                    
+                    if not context and text:
+                        print("RAG returned empty content. Falling back to raw text.")
+                        context = text[:20000]
 
-            except Exception as e:
-                print(f"RAG Error: {e}")
-                context = text[:20000] if text else ""
+                except Exception as e:
+                    print(f"RAG Error: {e}")
+                    context = text[:20000] if text else ""
         else:
             context = text[:20000] if text else ""
 
@@ -186,7 +220,7 @@ async def ask(data: dict):
         return {"error": str(e), "detail": error_detail}
 
 @app.post("/summary_qdafi")
-async def summary_qdafi_endpoint(data: dict):
+async def summary_qdafi_endpoint(data: dict, token: dict = Depends(verify_token)):
     text = data.get("text", "")
     model = data.get("model", "openai/gpt-5-chat")
 
@@ -229,7 +263,7 @@ async def summary_qdafi_endpoint(data: dict):
     return {"summary": answer}
 
 @app.post("/quiz")
-async def quiz_endpoint(data: dict):
+async def quiz_endpoint(data: dict, token: dict = Depends(verify_token)):
     text = data.get("text", "")
     model = data.get("model", "openai/gpt-5-chat")
     
@@ -240,29 +274,58 @@ async def quiz_endpoint(data: dict):
 @app.get("/arxiv_search")
 def arxiv_search(q: str):
     """
-    Searches arXiv for papers matching query 'q'.
-    Returns a list of JSON objects with title, authors, summary, and PDF URL.
+    Searches arXiv. 
+    STRATEGY: 
+    1. Try precise title search first (ti:"query").
+    2. If few/no results, fallback to broad all-field search.
     """
     client = arxiv.Client()
-    search = arxiv.Search(
-        query=q,
+    
+    # 1. Try Title Search
+    title_query = f'ti:"{q}"'
+    search_title = arxiv.Search(
+        query=title_query,
         max_results=5,
         sort_by=arxiv.SortCriterion.Relevance
     )
     
     results = []
-    for r in client.results(search):
-        # We can extract the ID from the entry_id URL
-        # e.g., http://arxiv.org/abs/2101.00001 -> 2101.00001 v1
-        # r.get_short_id() is often useful.
-        results.append({
-            "id": r.get_short_id(), # e.g. "1707.08551v1"
-            "title": r.title,
-            "authors": [a.name for a in r.authors],
-            "summary": r.summary,
-            "pdf_url": r.pdf_url
-        })
-    return {"results": results}
+    
+    # Check title matches
+    title_matches = list(client.results(search_title))
+    if title_matches:
+        print(f"Found {len(title_matches)} title matches for '{q}'")
+        for r in title_matches:
+            results.append({
+                "id": r.get_short_id(),
+                "title": r.title,
+                "authors": [a.name for a in r.authors],
+                "summary": r.summary,
+                "pdf_url": r.pdf_url
+            })
+            
+    # 2. Fallback if < 3 results found (or mixed strategy?)
+    # Let's say if we found 0, definitely fallback.
+    if len(results) < 3:
+        print(f"Fallback to broad search for '{q}'")
+        search_broad = arxiv.Search(
+            query=q,
+            max_results=5,
+            sort_by=arxiv.SortCriterion.Relevance
+        )
+        for r in client.results(search_broad):
+            # Avoid duplicates
+            if not any(existing['id'] == r.get_short_id() for existing in results):
+                results.append({
+                    "id": r.get_short_id(),
+                    "title": r.title,
+                    "authors": [a.name for a in r.authors],
+                    "summary": r.summary,
+                    "pdf_url": r.pdf_url
+                })
+    
+    # Limit to 5 total
+    return {"results": results[:5]}
 
 @app.get("/arxiv_download/{paper_id}")
 def arxiv_download(paper_id: str):

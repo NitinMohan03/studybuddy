@@ -299,7 +299,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
         import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-        import { getFirestore, collection, addDoc, query, where, orderBy, getDocs, deleteDoc, doc, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, query, where, orderBy, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
         /* -------------------- CONFIG -------------------- */
         const firebaseConfig = {
@@ -424,45 +424,9 @@
                 text,
                 timestamp: Date.now()
             });
-
-            // Clean up old messages (keep only last 50)
-            await cleanupOldMessages();
         }
 
-        async function cleanupOldMessages() {
-            if (!AppState.isLoggedIn()) return;
 
-            try {
-                // Get total message count for this user
-                const q = query(
-                    collection(db, "messages"),
-                    where("userId", "==", AppState.user.uid),
-                    orderBy("timestamp", "desc")
-                );
-
-                const snapshot = await getDocs(q);
-                const totalMessages = snapshot.size;
-
-                // If more than 50, delete oldest ones
-                if (totalMessages > 50) {
-                    const messagesToDelete = totalMessages - 50;
-                    const oldestMessages = query(
-                        collection(db, "messages"),
-                        where("userId", "==", AppState.user.uid),
-                        orderBy("timestamp", "asc"),
-                        limit(messagesToDelete)
-                    );
-
-                    const oldSnap = await getDocs(oldestMessages);
-                    const deletePromises = oldSnap.docs.map(d => deleteDoc(doc(db, "messages", d.id)));
-                    await Promise.all(deletePromises);
-
-                    console.log(`Deleted ${messagesToDelete} old messages. Keeping last 50.`);
-                }
-            } catch (error) {
-                console.error("Error cleaning up old messages:", error);
-            }
-        }
 
         /* -------------------- AUTH -------------------- */
         window.googleLogin = async () => {
@@ -483,9 +447,15 @@
 
         /* -------------------- BACKEND CALLS -------------------- */
         async function postJson(url, payload) {
+            if (!auth.currentUser) throw new Error("Not logged in");
+            const token = await auth.currentUser.getIdToken();
+
             const res = await fetch(url, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${token}`
+                },
                 body: JSON.stringify(payload)
             });
             return res.json();
@@ -505,30 +475,27 @@
             addMessage(`📄 Uploading ${file.name}...`);
 
             try {
-                // 1) Upload + extract
+                // 1) Upload + Embed (Single Step)
                 const formData = new FormData();
                 formData.append("file", file);
 
-                const upRes = await fetch(`${API_BASE}/upload`, { method: "POST", body: formData });
+                const token = await auth.currentUser.getIdToken();
+
+                const upRes = await fetch(`${API_BASE}/upload`, {
+                    method: "POST",
+                    body: formData,
+                    headers: { "Authorization": `Bearer ${token}` }
+                });
+
                 const upData = await upRes.json();
                 if (upData.error) throw new Error(upData.error);
                 if (!upData.text) throw new Error("No text extracted");
 
-                // 2) Set Context & Prompt
-                const fileId = "doc_" + Date.now();
-                AppState.setContext(fileId, upData.text);
+                // 2) Set Context (Persistent ID)
+                const docId = upData.doc_id;
+                AppState.setContext(docId, upData.text);
 
-                addMessage("🧠 Indexing chunks for RAG...");
-
-                // 3) Embed (RAG)
-                postJson(`${API_BASE}/embed`, { text: upData.text, file_id: fileId })
-                    .then(res => {
-                        if (res.status === "success") addMessage("📡 RAG is ready.");
-                        else addMessage("⚠️ RAG indexing failed.");
-                    })
-                    .catch(err => addMessage("⚠️ RAG Error: " + err.message));
-
-                addMessage("✅ Upload complete. Ask a question!");
+                addMessage("✅ Upload & Indexing complete. Context Set.");
 
             } catch (e) {
                 console.error(e);
@@ -675,7 +642,30 @@
                     safeSetDisplay("loginBtn", "none");
                     safeSetDisplay("userProfile", "block");
                     if ($("userName")) $("userName").innerText = `Hi, ${user.displayName}`;
+
+                    // Restore Chat
                     await loadChatHistory();
+
+                    // Restore Last Active Doc (Sync)
+                    try {
+                        // Dynamic import to avoid changing top-level imports
+                        const { doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+
+                        const userDocRef = doc(db, "users", user.uid);
+                        const userSnap = await getDoc(userDocRef);
+
+                        if (userSnap.exists()) {
+                            const data = userSnap.data();
+                            if (data.lastActiveDocId) {
+                                console.log("Restoring active doc:", data.lastActiveDocId);
+                                AppState.currentPdfId = data.lastActiveDocId;
+                                localStorage.setItem("currentPdfId", data.lastActiveDocId);
+                            }
+                        }
+                    } catch (e) {
+                        console.error("Sync error:", e);
+                    }
+
                 } else {
                     AppState.setUser(null);
                     AppState.reset();

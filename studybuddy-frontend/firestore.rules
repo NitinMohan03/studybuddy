@@ -20,20 +20,15 @@ service cloud.firestore {
                     && resource.data.userId == request.auth.uid;
     }
     
-    // User profiles (future)
+    // User profiles and nested documents
     match /users/{userId} {
       allow read, write: if request.auth != null 
                          && request.auth.uid == userId;
-    }
-    
-    // Documents metadata (future)
-    match /documents/{docId} {
-      allow read: if request.auth != null 
-                  && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null 
-                    && request.resource.data.userId == request.auth.uid;
-      allow delete: if request.auth != null 
-                    && resource.data.userId == request.auth.uid;
+      
+      match /documents/{docId} {
+         allow read, write: if request.auth != null 
+                            && request.auth.uid == userId;
+      }
     }
   }
 }

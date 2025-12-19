@@ -80,7 +80,7 @@ def chunk_text(text, chunk_size=1000, overlap=100):
         start += (chunk_size - overlap)
     return chunks
 
-def upsert_document(text, file_id):
+def upsert_document(text, file_id, namespace=None):
     """
     Chunks text, creates embeddings in batches, and upserts to Pinecone.
     """
@@ -89,7 +89,7 @@ def upsert_document(text, file_id):
             raise Exception("Pinecone not initialized")
 
     chunks = chunk_text(text)
-    print(f"Processing {len(chunks)} chunks for file {file_id}...")
+    print(f"Processing {len(chunks)} chunks for file {file_id} (Namespace: {namespace})...")
     
     vectors = []
     
@@ -130,11 +130,11 @@ def upsert_document(text, file_id):
         UPSERT_BATCH_SIZE = 100
         for i in range(0, len(vectors), UPSERT_BATCH_SIZE):
             batch = vectors[i : i + UPSERT_BATCH_SIZE]
-            index.upsert(vectors=batch)
+            index.upsert(vectors=batch, namespace=namespace)
         
     return len(vectors)
 
-def query_pinecone(query, file_id=None, top_k=7):
+def query_pinecone(query, file_id=None, namespace=None, top_k=7):
     """
     Embeds query, searches Pinecone, returns aggregated context text.
     """
@@ -157,7 +157,8 @@ def query_pinecone(query, file_id=None, top_k=7):
         vector=query_embedding,
         top_k=top_k,
         include_metadata=True,
-        filter=filter_dict if file_id else None
+        filter=filter_dict if file_id else None,
+        namespace=namespace
     )
     
     contexts = []

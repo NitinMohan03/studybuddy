@@ -5,3 +5,4 @@ requests
 pdfminer.six
 arxiv
 pinecone
+firebase-admin
