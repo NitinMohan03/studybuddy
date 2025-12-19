@@ -134,7 +134,7 @@ def upsert_document(text, file_id):
         
     return len(vectors)
 
-def query_pinecone(query, file_id=None, top_k=5):
+def query_pinecone(query, file_id=None, top_k=7):
     """
     Embeds query, searches Pinecone, returns aggregated context text.
     """
