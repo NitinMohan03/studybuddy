@@ -30,13 +30,13 @@ The project follows a cloud-native, serverless architecture:
 
 ```mermaid
 graph TD
-    User-->Frontend[Firebase Hosting]
-    Frontend-->Backend[Cloud Run (FastAPI)]
-    Frontend-->Firestore[Firestore (Chat History)]
-    Backend-->PDF[PDF Parsing]
-    Backend-->RAG[RAG Engine]
-    RAG-->Pinecone[Pinecone (Vectors)]
-    RAG-->OpenRouter[OpenRouter LLM API]
+    User-->Frontend["Firebase Hosting"]
+    Frontend-->Backend["Cloud Run (FastAPI)"]
+    Frontend-->Firestore["Firestore (Chat History)"]
+    Backend-->PDF["PDF Parsing"]
+    Backend-->RAG["RAG Engine"]
+    RAG-->Pinecone["Pinecone (Vectors)"]
+    RAG-->OpenRouter["OpenRouter LLM API"]
 ```
 
 ---
