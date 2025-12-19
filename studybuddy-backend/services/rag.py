@@ -29,7 +29,7 @@ def init_clients():
 # Initialize on module load
 init_clients()
 
-EMBEDDING_MODEL = "openai/text-embedding-3-small"
+EMBEDDING_MODEL = "openai/text-embedding-3-large"
 
 def get_embeddings_batch(texts):
     """

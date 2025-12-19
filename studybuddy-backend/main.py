@@ -24,8 +24,8 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 # Allowed FREE MODELS
 FREE_MODELS = {
     "arcee-ai/trinity-mini:free",
-    "amazon/nova-2-lite-v1:free",
-    "allenai/olmo-3-32b-think:free"
+    "allenai/olmo-3-32b-think:free",
+    "openai/gpt-5-chat"
 }
 
 # ===== PDF Extraction Helper =====
@@ -38,13 +38,17 @@ def extract_pdf_text(file_bytes):
 # ===== LLM Helper =====
 def call_llm(prompt, model):
     if model not in FREE_MODELS:
-        raise ValueError("Invalid or paid model selected!")
+        raise ValueError(f"Invalid or paid model selected: {model}")
+
+    if not OPENROUTER_API_KEY:
+        raise ValueError("OPENROUTER_API_KEY not configured")
 
     url = "https://openrouter.ai/api/v1/chat/completions"
 
     headers = {
         "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-        "HTTP-Referer": "https://studybuddyai.app",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://studybuddyai-425.web.app",
         "X-Title": "StudyBuddyAI"
     }
 
@@ -53,7 +57,9 @@ def call_llm(prompt, model):
         "messages": [{"role": "user", "content": prompt}]
     }
 
-    r = requests.post(url, json=data, headers=headers)
+    print(f"Calling OpenRouter with model: {model}")
+    r = requests.post(url, json=data, headers=headers, timeout=60)
+    print(f"Response status: {r.status_code}")
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
 
@@ -73,6 +79,16 @@ except Exception as e:
 @app.get("/")
 def home():
     return {"status": "backend running!"}
+
+@app.get("/health")
+def health_check():
+    """Debug endpoint to check configuration"""
+    return {
+        "status": "ok",
+        "openrouter_key_set": bool(OPENROUTER_API_KEY),
+        "rag_initialized": rag is not None,
+        "rag_error": rag_import_error
+    }
 
 @app.post("/upload")
 async def upload(file: UploadFile = File(...)):
@@ -108,7 +124,7 @@ async def embed_endpoint(data: dict):
 @app.post("/summary")
 async def summary(data: dict):
     text = data.get("text", "")
-    model = data.get("model", "amazon/nova-2-lite-v1:free")
+    model = data.get("model", "openai/gpt-5-chat")
 
     prompt = f"Summarize this research paper:\n\n{text}"
     answer = call_llm(prompt, model)
@@ -116,57 +132,63 @@ async def summary(data: dict):
 
 @app.post("/ask")
 async def ask(data: dict):
-    text = data.get("text", "")
-    question = data.get("question", "")
-    model = data.get("model", "amazon/nova-2-lite-v1:free")
-    file_id = data.get("file_id", None) # Optional RAG
-    
-    context = ""
+    try:
+        text = data.get("text", "")
+        question = data.get("question", "")
+        model = data.get("model", "amazon/nova-2-lite-v1:free")
+        file_id = data.get("file_id", None) # Optional RAG
+        
+        context = ""
 
-    # 1. Try RAG if file_id exists
-    if file_id and rag:
-        try:
-            print(f"RAG Search for file: {file_id}")
-            context = rag.query_pinecone(question, file_id)
-            
-            # FAILSAFE: If RAG indexing isn't done yet, fallback to raw text
-            if not context and text:
-                print("RAG returned empty content. Falling back to raw text.")
-                context = text[:20000]
+        # 1. Try RAG if file_id exists
+        if file_id and rag:
+            try:
+                print(f"RAG Search for file: {file_id}")
+                context = rag.query_pinecone(question, file_id)
+                
+                # FAILSAFE: If RAG indexing isn't done yet, fallback to raw text
+                if not context and text:
+                    print("RAG returned empty content. Falling back to raw text.")
+                    context = text[:20000]
 
-        except Exception as e:
-            print(f"RAG Error: {e}")
-            context = text[:20000]
-    else:
-        # Fallback to direct text context
-        context = text[:20000]
+            except Exception as e:
+                print(f"RAG Error: {e}")
+                context = text[:20000] if text else ""
+        else:
+            context = text[:20000] if text else ""
 
-    # 2. Construct Prompt (Hybrid RAG + Chat)
-    prompt = f"""
-    SYSTEM:
-    You are a helpful research assistant called StudyBuddy.
-    
-    INSTRUCTIONS:
-    1. **Conversational Queries**: If the user asks a general question, greeting, or something unrelated to the document (e.g., "Hi", "How are you?", "What is 2+2?"), answer naturally and helpfully using your general knowledge.
-    2. **Document Queries**: If the user asks a question about the uploaded document, answer **strictly** based on the provided CONTEXT.
-    3. **Missing Info**: If the user specifically asks for information *from the document* that is not present in the CONTEXT, state that it is not found in the provided text. do NOT hallucinate facts about the document.
+        # 2. Construct Prompt (Hybrid RAG + Chat)
+        prompt = f"""
+        SYSTEM:
+        You are a helpful research assistant called StudyBuddy.
+        
+        INSTRUCTIONS:
+        1. **Conversational Queries**: If the user asks a general question, greeting, or something unrelated to the document (e.g., "Hi", "How are you?", "What is 2+2?"), answer naturally and helpfully using your general knowledge.
+        2. **Document Queries**: If the user asks a question about the uploaded document, answer **strictly** based on the provided CONTEXT.
+        3. **Missing Info**: If the user specifically asks for information *from the document* that is not present in the CONTEXT, state that it is not found in the provided text. do NOT hallucinate facts about the document. do NOT fabricate document-specific details or citations. If the question can still be addressed without the document, provide a separate section labeled “General Answer (Not From Document)” using general knowledge, and clearly state it may not match the document.
 
-    CONTEXT from Document:
-    {context}
+        CONTEXT from Document:
+        {context}
 
-    QUESTION:
-    {question}
+        QUESTION:
+        {question}
 
-    Generate Answer:
-    """
-    
-    answer = call_llm(prompt, model)
-    return {"answer": answer}
+        Generate Answer:
+        """
+        
+        answer = call_llm(prompt, model)
+        return {"answer": answer}
+        
+    except Exception as e:
+        import traceback
+        error_detail = traceback.format_exc()
+        print(f"Ask Error: {error_detail}")
+        return {"error": str(e), "detail": error_detail}
 
 @app.post("/summary_qdafi")
 async def summary_qdafi_endpoint(data: dict):
     text = data.get("text", "")
-    model = data.get("model", "amazon/nova-2-lite-v1:free")
+    model = data.get("model", "openai/gpt-5-chat")
 
     prompt = f"""
     INSTRUCTIONS:
@@ -209,7 +231,7 @@ async def summary_qdafi_endpoint(data: dict):
 @app.post("/quiz")
 async def quiz_endpoint(data: dict):
     text = data.get("text", "")
-    model = data.get("model", "amazon/nova-2-lite-v1:free")
+    model = data.get("model", "openai/gpt-5-chat")
     
     prompt = f"Generate a 15-question multiple choice quiz based on this text:\n\n{text[:30000]}\n\nFormat: Question, Options, Correct Answer."
     answer = call_llm(prompt, model)

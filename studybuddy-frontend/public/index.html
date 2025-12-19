@@ -268,7 +268,7 @@
                 <label class="muted">Model</label>
                 <select id="modelSelector"
                     style="width:100%; padding:8px; border-radius:4px; margin-top:5px; background:#40414f; color:white; border:1px solid #565869; outline:none;">
-                    <option value="amazon/nova-2-lite-v1:free">Amazon Nova 2 Lite</option>
+                    <option value="openai/gpt-5-chat">GPT 5 Chat</option>
                     <option value="arcee-ai/trinity-mini:free">Trinity Mini</option>
                     <option value="allenai/olmo-3-32b-think:free">OLMo 32B Think</option>
                 </select>
@@ -299,7 +299,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
         import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-        import { getFirestore, collection, addDoc, query, where, orderBy, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, query, where, orderBy, getDocs, deleteDoc, doc, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
         /* -------------------- CONFIG -------------------- */
         const firebaseConfig = {
@@ -416,12 +416,52 @@
 
         async function saveMessage(role, text) {
             if (!AppState.isLoggedIn()) return;
+
+            // Save new message
             await addDoc(collection(db, "messages"), {
                 userId: AppState.user.uid,
                 role,
                 text,
                 timestamp: Date.now()
             });
+
+            // Clean up old messages (keep only last 50)
+            await cleanupOldMessages();
+        }
+
+        async function cleanupOldMessages() {
+            if (!AppState.isLoggedIn()) return;
+
+            try {
+                // Get total message count for this user
+                const q = query(
+                    collection(db, "messages"),
+                    where("userId", "==", AppState.user.uid),
+                    orderBy("timestamp", "desc")
+                );
+
+                const snapshot = await getDocs(q);
+                const totalMessages = snapshot.size;
+
+                // If more than 50, delete oldest ones
+                if (totalMessages > 50) {
+                    const messagesToDelete = totalMessages - 50;
+                    const oldestMessages = query(
+                        collection(db, "messages"),
+                        where("userId", "==", AppState.user.uid),
+                        orderBy("timestamp", "asc"),
+                        limit(messagesToDelete)
+                    );
+
+                    const oldSnap = await getDocs(oldestMessages);
+                    const deletePromises = oldSnap.docs.map(d => deleteDoc(doc(db, "messages", d.id)));
+                    await Promise.all(deletePromises);
+
+                    console.log(`Deleted ${messagesToDelete} old messages. Keeping last 50.`);
+                }
+            } catch (error) {
+                console.error("Error cleaning up old messages:", error);
+            }
         }
 
         /* -------------------- AUTH -------------------- */
