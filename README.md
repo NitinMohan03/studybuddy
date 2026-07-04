@@ -11,7 +11,6 @@
   3. Update the path below.
   A real screenshot here is the single biggest upgrade to this README.
 -->
-![StudyBuddyAI demo](docs/demo.png)
 
 ---
 
